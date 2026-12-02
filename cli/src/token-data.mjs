@@ -7,6 +7,11 @@
 // the repository the roots are the source folders; in the packed CLI they are the bundled assets.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import {
+  connectionGaps,
+  evaluateConnections,
+  gapItem,
+} from "./decision-graph.mjs";
 import { assetRoots } from "./schemes.mjs";
 import { tokenMapView } from "./token-map-view.mjs";
 
@@ -55,25 +60,34 @@ export function iconOutlines(roots = assetRoots()) {
   return nodes.length ? { [ICON.name]: nodes } : {};
 }
 
+// The connections and rules of a scheme that do not hold and have no approved wait: the card shows each as
+// a wait. The engine measures them (evaluateConnections), once per scheme: the build is the slow part.
+const gapsOfScheme = new WeakMap();
+export function waitingOf(scheme, grammar) {
+  if (!gapsOfScheme.has(scheme))
+    gapsOfScheme.set(
+      scheme,
+      connectionGaps(evaluateConnections(scheme, grammar)).map((x) =>
+        gapItem(scheme.id, x),
+      ),
+    );
+  return gapsOfScheme.get(scheme);
+}
+
 /**
  * The token data of one scheme and brand: { scheme, name, brand, brands, areas, answers, connections,
- * shared, modes }, as tokenMapView builds it. `waiting` lists the failing checks that the card shows as
- * waits; the docs build passes the connections baseline until the engine supplies them.
+ * shared, modes }, as tokenMapView builds it. Every decision holds its chain (the hops from the token to
+ * its primitive), its rule, its checks, its wait and its floor. The waits come from the engine, not from a
+ * test file.
  */
-export function tokenData({
-  scheme,
-  grammar,
-  brand,
-  roots = assetRoots(),
-  waiting = [],
-}) {
+export function tokenData({ scheme, grammar, brand, roots = assetRoots() }) {
   const glyph = iconOutlines(roots)[ICON.name] ? { name: ICON.name } : null;
   return tokenMapView({
     scheme,
     grammar,
     brand,
     componentSource: componentSourceOf(roots),
-    waiting,
+    waiting: waitingOf(scheme, grammar),
     glyph,
   });
 }

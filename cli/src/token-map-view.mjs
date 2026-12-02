@@ -23,6 +23,7 @@ import {
 import { allConnections, approvedWait, gapId, gapItem, waitsOf } from "./decision-graph.mjs";
 import { aliasChain, tokenIndex } from "./lands.mjs";
 import { differenceThreshold } from "./color-steps.mjs";
+import { textFloorOf } from "./quality/relations.mjs";
 import { clashesOf, pairsOf, shorthandOf, weakestContrast } from "./token-card.mjs";
 import { scopeCard } from "./token-card-scopes.mjs";
 import { contrastRatio } from "./token-measure.mjs";
@@ -164,9 +165,9 @@ export function tokenMapView({ scheme, grammar, brand = Object.keys(scheme.token
   const answer = (id) => (reasons[id] ? { id, question: reasons[id].question, answer: reasons[id].answer, why: reasons[id].why } : null);
   const graphs = Object.fromEntries(["light", "dark"].map((m) => [m, tokenGraph({ scheme, brand, mode: m, grammar, trace })]));
   const indexes = Object.fromEntries(["light", "dark"].map((m) => [m, colorIndex(graphs[m], m)]));
-  const floorAnswer = reasons["accessibility.definition"]?.answer ?? "";
-  const textFloor = /AAA/.test(floorAnswer) ? 7 : 4.5;
-  const level = /AAA/.test(floorAnswer) ? "AAA" : "AA";
+  // The text floor is the engine's: the scheme's accessibility answer, read by textFloorOf.
+  const textFloor = textFloorOf(Object.fromEntries((scheme.answers ?? []).map((a) => [a.question, a.option])));
+  const level = textFloor >= 7 ? "AAA" : "AA";
   const threshold = differenceThreshold(scheme);
 
   const rowsOf = (rows) =>
@@ -245,8 +246,24 @@ export function tokenMapView({ scheme, grammar, brand = Object.keys(scheme.token
       .flatMap((n) => n.checks)
       .filter((c) => c.floor && c.tokens.includes(tokenName(d)))
       .map((c) => ({ key: c.tokens[0], on: c.tokens[1], floor: c.floor }));
+    // What an agent asks of one token, from the same tree: the hops from the token to its primitive in this
+    // mode, the rule that sets its value, every check of its connections, its wait and the floor it keeps.
+    const hops = aliasChain(tokenIndexes[mode], tokenName(d));
+    const checks = tree
+      .filter((n) => n.level === "connection")
+      .flatMap((n) => n.checks.map((c) => ({ connection: n.name, says: c.says, holds: c.holds, ...(c.waits && { waits: c.waits }) })));
+    const rule = tree.find((n) => n.level === "rule");
+    const floors = sits.map((x) => x.floor).filter((f) => typeof f === "number");
+    const extra = {
+      chain: { hops: [tokenName(d), ...hops.hops], value: hops.value },
+      rule: rule ? { says: rule.says, holds: rule.holds } : null,
+      checks,
+      wait: waitOf(tokenName(d), mode) ?? null,
+      floor: floors.length ? Math.max(...floors) : null,
+    };
     if (property)
       return {
+        ...extra,
         ...(graph && { graph }),
         // The questions the engine says decide this kind of token, the mapping's first (decidersOf).
         answers: property.decided_by.map((a) => a.id).filter((id) => reasons[id]),
@@ -256,8 +273,11 @@ export function tokenMapView({ scheme, grammar, brand = Object.keys(scheme.token
         ...(meaning.length && { meaning }),
         ...(guide && { guide }),
       };
-    return { answers: steps.map((s) => s.id).filter((id) => reasons[id]), direct, sits, ...(guide && { guide }) };
+    return { ...extra, answers: steps.map((s) => s.id).filter((id) => reasons[id]), direct, sits, ...(guide && { guide }) };
   };
+
+  // The fields a delivery asks of one token: its chain, rule, checks, wait and floor.
+  const fieldsOf = ({ chain, rule, checks, wait, floor }) => ({ chain, rule, checks, wait, floor });
 
   // Every area but color is the same in both modes: built once, from the light graph.
   const shared = { families: [], decisions: {} };
@@ -289,6 +309,7 @@ export function tokenMapView({ scheme, grammar, brand = Object.keys(scheme.token
           description: indexes.light.nodes.get(d)?.description ?? null,
           answers: chain.answers,
           direct: chain.direct,
+          ...fieldsOf(chain),
           ...(chain.mapping && { mapping: chain.mapping }),
           ...(chain.meaning && { meaning: chain.meaning }),
           ...(chain.guide && { guide: chain.guide }),
@@ -325,6 +346,7 @@ export function tokenMapView({ scheme, grammar, brand = Object.keys(scheme.token
               shorthand: shorthandOf(scheme, r),
               why: plainWhy(pickOf(scheme, brand, "light", r)?.why) ?? tracedWhy(r),
               description: node.description ?? null,
+              ...fieldsOf(chain),
               answers: chain.answers,
               direct: chain.direct,
               mapping: chain.mapping,
@@ -361,6 +383,7 @@ export function tokenMapView({ scheme, grammar, brand = Object.keys(scheme.token
         clashes: clashesOf(index, d, threshold),
         why: plainWhy(pick?.why) ?? tracedWhy(d),
         description: index.nodes.get(d)?.description ?? null,
+        ...fieldsOf(chain),
         answers: chain.answers,
         direct: chain.direct,
         ...(chain.mapping && { mapping: chain.mapping }),
