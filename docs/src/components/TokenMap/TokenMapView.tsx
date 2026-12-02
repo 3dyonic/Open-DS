@@ -31,6 +31,7 @@ import {
   ratio,
   sentence,
   type Theme,
+  GlyphUrlProvider,
 } from "./CardFace";
 
 // The Token map page. It reads left to right: area, scale, step, semantic group, decision,
@@ -892,6 +893,8 @@ export default function TokenMapView({ scheme, files }: Props) {
   const pageBrand = document.documentElement.getAttribute("data-brand");
   const brand = pageBrand && files[pageBrand] ? pageBrand : brands[0];
   const url = useBaseUrl(files[brand]);
+  // The icon outlines are their own file, next to the maps: the map JSON holds only an icon's name.
+  const glyphUrl = useBaseUrl("/token-map/glyphs.json");
   const [load, setLoad] = useState<Load>({ state: "loading" });
 
   useEffect(() => {
@@ -925,9 +928,11 @@ export default function TokenMapView({ scheme, files }: Props) {
     );
   return (
     <ReactFlowProvider>
-      <React.Fragment key={load.map.brand}>
-        <MapView map={load.map} mode={mode} onMode={setMode} />
-      </React.Fragment>
+      <GlyphUrlProvider value={glyphUrl}>
+        <React.Fragment key={load.map.brand}>
+          <MapView map={load.map} mode={mode} onMode={setMode} />
+        </React.Fragment>
+      </GlyphUrlProvider>
     </ReactFlowProvider>
   );
 }

@@ -301,7 +301,31 @@ export function CardFace({ d, theme }: { d: Decision; theme: Theme | null }) {
 
 // ---------- The scope card ----------
 
-const Glyph = ({ nodes, size, stroke }: { nodes: IconNode[]; size: number; stroke: number }) => (
+// The icon's outline is its own static file (token-map/glyphs.json), loaded once: the map JSON holds the
+// icon's name, never its drawing.
+let glyphFile: Promise<Record<string, IconNode[]>> | null = null;
+const glyphsFrom = (url: string) => (glyphFile ??= fetch(url).then((r) => r.json()));
+const GlyphUrl = React.createContext("/token-map/glyphs.json");
+export const GlyphUrlProvider = GlyphUrl.Provider;
+const useGlyph = (name: string | null): IconNode[] | null => {
+  const url = React.useContext(GlyphUrl);
+  const [nodes, setNodes] = React.useState<IconNode[] | null>(null);
+  React.useEffect(() => {
+    if (!name) return;
+    glyphsFrom(url).then(
+      (all) => setNodes(all[name] ?? null),
+      () => setNodes(null),
+    );
+  }, [name, url]);
+  return nodes;
+};
+
+const Glyph = ({ glyph, size, stroke }: { glyph: string | null; size: number; stroke: number }) => {
+  const nodes = useGlyph(glyph);
+  return nodes ? <GlyphSvg nodes={nodes} size={size} stroke={stroke} /> : null;
+};
+
+const GlyphSvg = ({ nodes, size, stroke }: { nodes: IconNode[]; size: number; stroke: number }) => (
   <svg
     width={size}
     height={size}
@@ -415,9 +439,7 @@ function Swatch({ s }: { s: Draw }) {
       case "curve":
         return Array.isArray(s.points) ? <Curve points={s.points as number[]} w={26} h={26} /> : null;
       case "icon":
-        return Array.isArray(s.nodes) ? (
-          <Glyph nodes={s.nodes as IconNode[]} size={num(s.px)} stroke={num(s.stroke)} />
-        ) : null;
+        return typeof s.glyph === "string" ? <Glyph glyph={s.glyph} size={num(s.px)} stroke={num(s.stroke)} /> : null;
       default:
         return null;
     }
@@ -688,7 +710,7 @@ function Drawing({ s }: { s: Draw }) {
     case "icon":
       return (
         <div className={styles.lineBox} style={{ height: num(s.line) }}>
-          <Glyph nodes={s.nodes as IconNode[]} size={num(s.px)} stroke={num(s.stroke)} />
+          <Glyph glyph={str(s.glyph)} size={num(s.px)} stroke={num(s.stroke)} />
           <span style={textStyle(s)}>{str(s.text)}</span>
         </div>
       );
@@ -697,11 +719,11 @@ function Drawing({ s }: { s: Draw }) {
       return (
         <>
           <div className={styles.beside}>
-            <Glyph nodes={s.nodes as IconNode[]} size={num(s.px)} stroke={num(s.stroke)} />
+            <Glyph glyph={str(s.glyph)} size={num(s.px)} stroke={num(s.stroke)} />
             <span style={textStyle(s)}>{str(s.text)}</span>
           </div>
           <div className={styles.zoom}>
-            <Glyph nodes={s.nodes as IconNode[]} size={num(s.px) * zoom} stroke={num(s.stroke)} />
+            <Glyph glyph={str(s.glyph)} size={num(s.px) * zoom} stroke={num(s.stroke)} />
             <span className={styles.as}>
               The same icon at {zoom}× to see the line. It draws {(num(s.stroke) * num(s.px) * zoom) / num(s.grid)}px
               here.
