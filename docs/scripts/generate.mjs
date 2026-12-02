@@ -186,14 +186,12 @@ function modeScopes(css, scope) {
 // that use a step, and the components that show a decision (cli/src/token-map-view.mjs). One file per
 // brand under static/token-map/; each holds light and dark. The component code is read here, once, so
 // the map can name numbered component tokens by how the code uses them (cli/src/token-data.mjs).
-// The connections and rules that fail today, listed by name: the card shows them as waits.
-const waiting = JSON.parse(readFileSync(join(docs, "..", "harness", "connections-baseline.json"), "utf8")).failures;
 // { brand: { file, text } }: the file under static/ that holds each brand's map.
 function tokenMapFiles(scheme) {
   const brands = Object.keys(scheme.tokens.brands);
   const out = {};
   for (const b of brands) {
-    const text = JSON.stringify(tokenData({ scheme, grammar: g, brand: b, roots, waiting })) + "\n";
+    const text = JSON.stringify(tokenData({ scheme, grammar: g, brand: b, roots })) + "\n";
     out[b] = { file: brands.length === 1 ? `token-map/${scheme.id}.json` : `token-map/${scheme.id}/${b}.json`, text };
   }
   return out;
