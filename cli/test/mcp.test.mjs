@@ -35,6 +35,7 @@ const TOOLS = [
   "get_key",
   "get_scales",
   "get_scheme",
+  "get_token",
   "list_schemes",
   "plan_add",
   "plan_change",

@@ -12,6 +12,7 @@ import { anatomyReference } from "./anatomy.mjs";
 import { scales } from "./scale-map.mjs";
 import { spacingGuide } from "./spacing-map.mjs";
 import { decisionReference } from "./decisions.mjs";
+import { tokenEntry } from "./token-data.mjs";
 import { tokenIndex, aliasChain } from "./lands.mjs";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
@@ -60,7 +61,7 @@ const VERSION = JSON.parse(
 // carry too.
 const INSTRUCTIONS = `Open DS: design systems as answered questions. Every scheme answers the same questions and gives the reason for each answer; tokens, components, usage rules and voice follow from them.
 Choose: describe the product to fit_scheme, compare the top ones with compare_schemes, then plan_create (a new design system project) or plan_init (an existing app). They return the exact npx command; run it yourself.
-Build: call get_context build first, or get_context file=<path> for the file you edit. Before a component or variant, call get_component (its gaps say where the scheme has no answer yet; get_gaps lists them for a whole scheme); to explain why a part looks the way it does, or before you change a part, get_anatomy; before a token, find_token or when_to_use; to see which color step a token uses and which steps are free, get_scales; before you write any spacing, get_component_spacing_map. Before you finish, run check_ui on the files you changed and fix each finding.
+Build: call get_context build first, or get_context file=<path> for the file you edit. Before a component or variant, call get_component (its gaps say where the scheme has no answer yet; get_gaps lists them for a whole scheme); to explain why a part looks the way it does, or before you change a part, get_anatomy; before a token, find_token or when_to_use; for everything the token map knows about one token (its chain to the primitive, rule, checks and wait), get_token; to see which color step a token uses and which steps are free, get_scales; before you write any spacing, get_component_spacing_map. Before you finish, run check_ui on the files you changed and fix each finding.
 Write: get_context write holds the voice; get_scheme returns any part of a scheme in full. Check each label or message with check_copy. Change: call plan_change before you change an answer or a primitive. Review: run check_ui, then the review prompt.
 Explain any decision with why; get_answer shows one answer with every option and what it decided; get_decision_reference lists every answer, why, what it came from and the answers, rules and variants it decided; what_moves shows what follows from an answer. The prompts open-ds-choose, open-ds-build, open-ds-write, open-ds-change and open-ds-review hold the step-by-step skills.
 The questions and answers are a starting point, not a standard.
@@ -237,6 +238,42 @@ export function createMcpServer({ roots = assetRoots() } = {}) {
           .find((q) => q.id === question_id)?.decided,
       });
     },
+  );
+
+  // One token's data: the entry the docs token map renders, from the same function.
+  server.registerTool(
+    "get_token",
+    {
+      title: "One token's data",
+      description:
+        "Everything the docs token map knows about one semantic token, as the same JSON entry the map renders: the chain from the token to its primitive, its value, its role, rule and connections with every check and whether it holds, the pairs and weakest contrast, what uses it, the clashes, the wait with its approver, and the reason with its answers. answers and connections hold only the ids the entry names. Colour tokens answer for one mode (light by default); every other token is the same in both. Use find_token first when you only know the intent.",
+      inputSchema: {
+        scheme_id: SchemeId,
+        token: z
+          .string()
+          .describe("The token id, for example color.action.primary."),
+        brand: z
+          .string()
+          .optional()
+          .describe("A brand of the scheme. Defaults to its first."),
+        mode: z
+          .enum(["light", "dark"])
+          .optional()
+          .describe("The mode for a colour token. Defaults to light."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ scheme_id, token, brand, mode }) =>
+      json(
+        tokenEntry({
+          scheme: scheme(scheme_id),
+          grammar: g,
+          token,
+          brand,
+          mode,
+          roots,
+        }),
+      ),
   );
 
   // The decision reference: the same data as the docs page Decision reference.

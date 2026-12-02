@@ -75,19 +75,56 @@ export function waitingOf(scheme, grammar) {
 }
 
 /**
- * The token data of one scheme and brand: { scheme, name, brand, brands, areas, answers, connections,
- * shared, modes }, as tokenMapView builds it. Every decision holds its chain (the hops from the token to
- * its primitive), its rule, its checks, its wait and its floor. The waits come from the engine, not from a
- * test file.
+ * The token data of one scheme and brand, built once: { scheme, name, brand, brands, areas, answers,
+ * connections, shared, modes }, as tokenMapView builds it. Every decision holds its chain (the hops from the
+ * token to its primitive), its rule, its checks, its wait and its floor. The waits come from the engine.
  */
 export function tokenData({ scheme, grammar, brand, roots = assetRoots() }) {
-  const glyph = iconOutlines(roots)[ICON.name] ? { name: ICON.name } : null;
-  return tokenMapView({
-    scheme,
-    grammar,
-    brand,
-    componentSource: componentSourceOf(roots),
-    waiting: waitingOf(scheme, grammar),
-    glyph,
-  });
+  const brandId = brand ?? Object.keys(scheme.tokens.brands)[0];
+  if (!built.has(scheme)) built.set(scheme, new Map());
+  const byBrand = built.get(scheme);
+  // The data names the icon; its outline is the delivery's file, so the data is the same wherever it is built.
+  if (!byBrand.has(brandId))
+    byBrand.set(
+      brandId,
+      tokenMapView({
+        scheme,
+        grammar,
+        brand: brandId,
+        componentSource: componentSourceOf(roots),
+        waiting: waitingOf(scheme, grammar),
+        glyph: { name: ICON.name },
+      }),
+    );
+  return byBrand.get(brandId);
+}
+
+// The data of each scheme object and brand, built on first ask: about half a second, then none.
+const built = new WeakMap();
+
+const MODES = ["light", "dark"];
+const pick = (all, ids) => Object.fromEntries(ids.filter((id) => all[id]).map((id) => [id, all[id]]));
+
+/**
+ * One token's entry from the token data, with what it cites: { entry, answers, connections }. The entry
+ * is the token's decision object, the same one the docs map renders. answers and connections hold only
+ * the ids the entry names, so the entry stands alone. A token outside colour is the same in both modes;
+ * a colour token answers for the mode asked (light by default).
+ */
+export function tokenEntry({ scheme, grammar, token, brand, mode = "light", roots = assetRoots() }) {
+  if (!MODES.includes(mode)) throw new Error(`Unknown mode "${mode}". Modes: ${MODES.join(", ")}.`);
+  const brands = Object.keys(scheme.tokens.brands);
+  if (brand && !brands.includes(brand))
+    throw new Error(`Unknown brand "${brand}" in ${scheme.id}. Brands: ${brands.join(", ")}.`);
+  const data = tokenData({ scheme, grammar, brand, roots });
+  const entry = data.shared.decisions[token] ?? data.modes[mode].decisions[token];
+  if (!entry) {
+    const names = [...Object.keys(data.shared.decisions), ...Object.keys(data.modes[mode].decisions)];
+    const near = names.filter((n) => n.includes(token) || token.split(".").every((part) => n.includes(part)));
+    throw new Error(
+      `${scheme.id} has no token "${token}" on its map.${near.length ? ` Close: ${near.slice(0, 8).join(", ")}.` : " Use find_token (open-ds token) to look one up by intent."}`,
+    );
+  }
+  const connectionIds = [...(entry.graph?.connections ?? []).map((c) => c.id), ...entry.checks.map((c) => c.connection)];
+  return { entry, answers: pick(data.answers, entry.answers), connections: pick(data.connections, connectionIds) };
 }

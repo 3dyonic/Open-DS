@@ -69,6 +69,7 @@ These commands do the steps the agent skills would otherwise judge by eye. The M
 | `copy <scheme> <kind> <text>` | `check_copy`  | Checks a label or message against the voice and the rule for its situation.                                                |
 | `change <scheme> …`           | `plan_change` | Plans a change without making it: what a new answer reopens, or the contrast a new color keeps.                            |
 | `token <scheme> <words>`      | `find_token`  | The tokens and component keys that fit an intent, with their guidance.                                                     |
+| `token-data <scheme> <token>` | `get_token`   | One token's data as the docs token map shows it: chain, rule, checks, wait and floor. `--brand`, `--mode`, `--json`.        |
 | `fit <words>`                 | `fit_scheme`  | Ranks the schemes against a product description, with the reasons.                                                         |
 
 After `init`, install the packages it prints and import `src/styles/open-ds.css` after Tailwind. Dark mode: add the class `dark`. Multi-brand: set `data-brand` on `<html>`.

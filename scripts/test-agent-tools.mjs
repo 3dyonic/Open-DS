@@ -511,6 +511,16 @@ await check("5b", "MCP+CLI", "find_token: layer.* with its class, and <component
   };
 });
 
+await check("5t", "MCP+CLI", "get_token / token-data: color.action.primary, brand-expressive dark: the chain ends at its primitive, and both tools return the same entry", async () => {
+  const m = await mcp("get_token", { scheme_id: "brand-expressive", token: "color.action.primary", mode: "dark" });
+  const c = cli("token-data", "brand-expressive", "color.action.primary", "--mode", "dark", "--json");
+  const hops = m.entry.chain?.hops ?? [];
+  return {
+    pass: hops[0] === "color.action.primary" && /^color\.[a-z]+\.dark\.\d+$/.test(hops.at(-1) ?? "") && m.entry.wait?.approved === false && JSON.stringify(m) === JSON.stringify(c),
+    note: `${hops.join(" → ")} = ${m.entry.chain?.value}; wait approved ${m.entry.wait?.approved}; CLI --json ${JSON.stringify(m) === JSON.stringify(c) ? "equals" : "differs from"} the MCP answer`,
+  };
+});
+
 await check("5c", "MCP+CLI", "get_component dialog: dialog.layer and dialog.backdrop-layer", () => {
   const notes = [];
   let ok = true;
