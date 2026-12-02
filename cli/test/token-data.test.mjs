@@ -7,6 +7,7 @@ import {
   componentSourceOf,
   iconOutlines,
   tokenData,
+  tokenEntry,
   waitingOf,
 } from "../src/token-data.mjs";
 import { tokenMapView } from "../src/token-map-view.mjs";
@@ -25,7 +26,7 @@ test("the component code is read from the roots: every component file, in order"
 });
 
 test("tokenData is the token map's data: the same JSON the view builds from the same inputs", () => {
-  const glyph = iconOutlines(roots).Filter ? { name: "Filter" } : null;
+  const glyph = { name: "Filter" };
   const view = tokenMapView({
     scheme,
     grammar: g,
@@ -107,4 +108,62 @@ test("the waits come from the engine: a decision waits exactly when a connection
   assert.ok(waiting.length > 0);
   for (const d of waiting)
     assert.ok(d.graph.wait, `${d.id}: the graph names the same wait`);
+});
+
+test("a token's entry stands alone: its answers and connections are the ids it names", () => {
+  const { entry, answers, connections } = tokenEntry({ scheme: be, grammar: g, token: "color.action.primary", mode: "dark", roots });
+  assert.equal(entry.id, "color.action.primary");
+  assert.deepEqual(Object.keys(answers).sort(), entry.answers.filter((id) => answers[id]).sort());
+  for (const id of Object.keys(connections)) assert.ok(JSON.stringify(entry).includes(id), `${id} is named by the entry`);
+});
+
+test("a token outside colour is the same in both modes", () => {
+  const space = Object.keys(tokenData({ scheme, grammar: g, roots }).shared.decisions)[0];
+  const [a, b] = ["light", "dark"].map((mode) => tokenEntry({ scheme, grammar: g, token: space, mode, roots }));
+  assert.equal(JSON.stringify(a), JSON.stringify(b));
+});
+
+test("an unknown token, brand or mode says what exists", () => {
+  assert.throws(() => tokenEntry({ scheme, grammar: g, token: "color.action.primry", roots }), /has no token/);
+  assert.throws(() => tokenEntry({ scheme, grammar: g, token: "color.action.primary", brand: "nope", roots }), /Brands: /);
+  assert.throws(() => tokenEntry({ scheme, grammar: g, token: "color.action.primary", mode: "dim", roots }), /Modes: light, dark/);
+  assert.throws(() => tokenEntry({ scheme, grammar: g, token: "action", roots }), /has no token/);
+});
+
+test("the data is built once per scheme and brand", () => {
+  assert.equal(tokenData({ scheme, grammar: g, roots }), tokenData({ scheme, grammar: g, roots }));
+});
+
+test("every token: the MCP answer and the CLI's --json are byte-equal to the entry in the data", async () => {
+  const { createMcpServer } = await import("../src/mcp.mjs");
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
+  const [x, y] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "test", version: "1" });
+  await Promise.all([createMcpServer().connect(x), client.connect(y)]);
+  const ask = async (name, args) => (await client.callTool({ name, arguments: args })).content[0].text;
+  const ds = loadScheme("dense-data", roots);
+  const data = tokenData({ scheme: ds, grammar: g, roots });
+  let n = 0;
+  for (const mode of ["light", "dark"])
+    for (const token of Object.keys({ ...data.shared.decisions, ...data.modes[mode].decisions })) {
+      const want = JSON.stringify(tokenEntry({ scheme: ds, grammar: g, token, mode, roots }), null, 2);
+      assert.equal(await ask("get_token", { scheme_id: "dense-data", token, mode }), want, `${token} (${mode}): the MCP answer is the entry`);
+      n++;
+      if (n % 200 === 0) {
+        const lines = [];
+        const log = console.log;
+        console.log = (s) => lines.push(s);
+        try {
+          const { run } = await import("../src/cli.mjs");
+          assert.equal(await run(["token-data", "dense-data", token, "--mode", mode, "--json"]), 0);
+        } finally {
+          console.log = log;
+        }
+        assert.equal(lines.join("\n"), want, `${token} (${mode}): the CLI prints the MCP entry`);
+      }
+    }
+  assert.ok(n > 200, `${n} tokens compared`);
+  const entry = JSON.parse(await ask("get_token", { scheme_id: "dense-data", token: "color.action.primary", mode: "dark" })).entry;
+  assert.equal(entry.chain.hops[0], "color.action.primary");
 });

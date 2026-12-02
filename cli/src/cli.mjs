@@ -42,6 +42,10 @@ const HELP = `open-ds: deploy an Open DS scheme as a full design system.
                                        its sections; --json prints the full answer
   open-ds context --file <path>        in a project: the booklets context/index.json lists for a file
   open-ds context --write              in a project: regenerate context/ from the scheme
+  open-ds token-data <scheme> <token> [--brand <id>] [--mode light|dark]
+                                       one token's data, as the docs token map shows it: its chain, rule,
+                                       checks, wait and floor; --json prints the same entry the MCP
+                                       tool get_token returns
   open-ds component <scheme> <id>      what a component and each variant are for, and how this scheme
                                        uses each one (or does not), with its rules
   open-ds check [dir] [--scheme <id>]  check UI code against the scheme: raw colors and sizes, components it
@@ -111,7 +115,7 @@ const HELP = `open-ds: deploy an Open DS scheme as a full design system.
 
 In a project, "." in place of <scheme> reads the project's build/scheme.json: open-ds why . <id>.
 
-Add --json to list, show, why, when, context, component, scales, spacing, decisions, gaps, anatomy, check, copy, change, token and fit for machine-readable output.`;
+Add --json to list, show, why, when, context, component, scales, spacing, decisions, gaps, anatomy, check, copy, change, token, token-data and fit for machine-readable output.`;
 
 function flag(args, name, fallback) {
   const i = args.indexOf(name);
@@ -807,7 +811,7 @@ export async function run(argv) {
       return 0;
     }
     // The tools behind the skills, one engine with the MCP server.
-    if (["check", "copy", "change", "token", "fit"].includes(cmd)) {
+    if (["check", "copy", "change", "token", "token-data", "fit"].includes(cmd)) {
       const tools = await import("./tools.mjs");
       const g = grammar();
       if (cmd === "check") {
@@ -927,6 +931,32 @@ export async function run(argv) {
                 ? "Every color pair keeps its contrast."
                 : "Some color pairs would fail.",
             );
+        });
+        return 0;
+      }
+      if (cmd === "token-data") {
+        const { tokenEntry } = await import("./token-data.mjs");
+        const [id, token] = args;
+        if (!id || !token || token.startsWith("--"))
+          throw new Error("token-data needs a scheme and a token: open-ds token-data <scheme> <token>.");
+        const found = tokenEntry({
+          scheme: schemeOf(id),
+          grammar: g,
+          token,
+          brand: flag(args, "--brand"),
+          mode: flag(args, "--mode"),
+        });
+        out(found, () => {
+          const { entry } = found;
+          console.log(`${entry.id}${entry.resolves ? `  resolves to ${entry.resolves.name} (${entry.resolves.value})` : ""}`);
+          console.log(`Chain: ${entry.chain.hops.join(" → ")} = ${entry.chain.value}`);
+          if (entry.rule) console.log(`Rule: ${entry.rule.says} (${entry.rule.holds ? "holds" : "does not hold"})`);
+          for (const c of entry.checks)
+            console.log(`Check ${c.connection}: ${c.says} (${c.holds ? "holds" : "does not hold"}${c.waits ? `, waits for ${c.waits.for}` : ""})`);
+          if (entry.wait)
+            console.log(`Wait for ${entry.wait.for}: ${entry.wait.approved ? `approved by ${entry.wait.approved_by}` : "not approved"}.`);
+          if (entry.floor) console.log(`Floor: ${entry.floor}:1`);
+          for (const a of Object.values(found.answers)) console.log(`Answer ${a.id}: ${a.answer}${a.why ? ` — ${a.why}` : ""}`);
         });
         return 0;
       }

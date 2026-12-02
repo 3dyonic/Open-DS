@@ -12,6 +12,7 @@ import { anatomyReference } from "./anatomy.mjs";
 import { scales } from "./scale-map.mjs";
 import { spacingGuide } from "./spacing-map.mjs";
 import { decisionReference } from "./decisions.mjs";
+import { tokenEntry } from "./token-data.mjs";
 import { tokenIndex, aliasChain } from "./lands.mjs";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
@@ -237,6 +238,42 @@ export function createMcpServer({ roots = assetRoots() } = {}) {
           .find((q) => q.id === question_id)?.decided,
       });
     },
+  );
+
+  // One token's data: the entry the docs token map renders, from the same function.
+  server.registerTool(
+    "get_token",
+    {
+      title: "One token's data",
+      description:
+        "Everything the docs token map knows about one semantic token, as the same JSON entry the map renders: the chain from the token to its primitive, its value, its role, rule and connections with every check and whether it holds, the pairs and weakest contrast, what uses it, the clashes, the wait with its approver, and the reason with its answers. answers and connections hold only the ids the entry names. Colour tokens answer for one mode (light by default); every other token is the same in both. Use find_token first when you only know the intent.",
+      inputSchema: {
+        scheme_id: SchemeId,
+        token: z
+          .string()
+          .describe("The token id, for example color.action.primary."),
+        brand: z
+          .string()
+          .optional()
+          .describe("A brand of the scheme. Defaults to its first."),
+        mode: z
+          .enum(["light", "dark"])
+          .optional()
+          .describe("The mode for a colour token. Defaults to light."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ scheme_id, token, brand, mode }) =>
+      json(
+        tokenEntry({
+          scheme: scheme(scheme_id),
+          grammar: g,
+          token,
+          brand,
+          mode,
+          roots,
+        }),
+      ),
   );
 
   // The decision reference: the same data as the docs page Decision reference.

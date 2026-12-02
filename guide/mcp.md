@@ -37,6 +37,7 @@ Every tool is read-only. Taking, initialising and adding return the exact `npx o
 | `check_copy`      | A label or message against the voice and the rule for its situation.             |
 | `plan_change`     | A change planned, not made: what an answer reopens, or a color's contrast.       |
 | `find_token`      | The tokens and component keys that fit an intent, with their guidance.           |
+| `get_token`       | One token's data as the docs token map shows it: chain, rule, checks, wait, floor. |
 | `fit_scheme`      | The schemes ranked against a product description, with the reasons.              |
 | `plan_create`     | The `npx open-ds create` command and the files it writes.                        |
 | `plan_init`       | The `npx open-ds init` command, the files and the packages.                      |
