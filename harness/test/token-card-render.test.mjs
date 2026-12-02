@@ -313,3 +313,68 @@ test("the card check fails on a planted defect: a removed shorthand, a missing d
   const missing = cardProblems({ ...map, modes: { ...map.modes, dark: { ...map.modes.dark, decisions: rest } } }, "dark");
   assert.ok(missing.problems.includes(`${id}: no card in dark`), missing.problems.join("; "));
 });
+
+// The words the grammar keeps in the trace and off a type card's face.
+const JARGON = /\b(snug|tight|reach|relation|line kind)\b/i;
+
+// What is wrong with the type cards of one map in one mode: a card with no shorthand, no "Can you read it?"
+// section, no specimen or a specimen not set as its role, a rank question missing where the token ranks,
+// jargon on the face, or a face the other mode lacks. Returns { count, problems }.
+function typeCardProblems(map, mode) {
+  const here = { ...map.shared.decisions, ...map.modes[mode].decisions };
+  const problems = [];
+  let count = 0;
+  for (const d of Object.values(here)) {
+    if (!/^type\.[a-z]+\.(font-size|line-height|font-weight|font-family)$/.test(d.id)) continue;
+    count++;
+    const face = d.cards?.[mode];
+    if (!face) {
+      problems.push(`${d.id}: no type face in ${mode}`);
+      continue;
+    }
+    const html = server.renderToStaticMarkup(
+      React.createElement(card.DecisionCard, { d, mode, theme: map.modes[mode].theme, answers: map.answers }),
+    );
+    const text = textOf(html);
+    if (!d.shorthand || html.includes("No shorthand recorded yet")) problems.push(`${d.id}: no shorthand`);
+    if (!text.includes("Can you read it?")) problems.push(`${d.id}: no "Can you read it?"`);
+    if (!/Specimen · /.test(text)) problems.push(`${d.id}: no specimen`);
+    if (/font-size|font-weight/.test(d.id) && !text.includes("What do you read first?")) problems.push(`${d.id}: no rank question`);
+    const spec = face.sections[0]?.specimen?.draw;
+    const role = /^type\.([a-z]+)\./.exec(d.id)[1];
+    if (spec && String(spec.family) !== String(map.shared.decisions[`type.${role}.font-family`]?.resolves?.value ?? spec.family))
+      problems.push(`${d.id}: the specimen is not set in the ${role} family`);
+    // The scheme's own shorthand is its words ("Tight big lines."); the grammar's phrases are the ones checked.
+    const own = [d.shorthand?.headline, d.shorthand?.line].filter(Boolean);
+    const faceText = own.reduce((t, w) => t.replace(textOf(w), " "), textOf(html.split("Show the trace")[0]));
+    if (JARGON.test(faceText.replace(/Specimen · [^·]*/g, ""))) problems.push(`${d.id}: grammar jargon on the face (${faceText.match(JARGON)[0]})`);
+  }
+  return { count, problems };
+}
+
+test("every type card in every scheme, brand and mode: its question, its specimen, its shorthand and no jargon", () => {
+  const counts = [];
+  const problems = [];
+  for (const { label, map } of everyMap)
+    for (const mode of ["light", "dark"]) {
+      const found = typeCardProblems(map, mode);
+      counts.push(found.count);
+      problems.push(...found.problems.map((p) => `${label}/${mode} ${p}`));
+    }
+  assert.ok(counts.every((n) => n >= 21), `every map has the line height, weight and family of each role: ${counts.join(", ")}`);
+  assert.deepEqual(problems, []);
+});
+
+test("the type card check fails on a planted defect: a removed shorthand, a missing specimen", () => {
+  const { map } = everyMap[0];
+  const id = "type.body.font-weight";
+  const d = map.shared.decisions[id];
+  const planted = (change) => ({ ...map, shared: { ...map.shared, decisions: { ...map.shared.decisions, [id]: change } } });
+  const noShorthand = typeCardProblems(planted({ ...d, shorthand: null }), "light");
+  assert.ok(noShorthand.problems.includes(`${id}: no shorthand`), noShorthand.problems.join("; "));
+  const noSpecimen = typeCardProblems(
+    planted({ ...d, cards: { ...d.cards, light: { ...d.cards.light, sections: [{ ...d.cards.light.sections[0], specimen: null }] } } }),
+    "light",
+  );
+  assert.ok(noSpecimen.problems.includes(`${id}: no specimen`), noSpecimen.problems.join("; "));
+});
