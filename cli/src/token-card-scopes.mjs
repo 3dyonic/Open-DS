@@ -879,7 +879,7 @@ function iconCard(ctx, id) {
   const stroke = Number(ctx.value("icon.stroke-width"));
   const text = ctx.scheme.samples?.icon_action ?? null;
   const glyph = ctx.glyph;
-  const draw = glyph && text ? { nodes: glyph.nodes, px: iconPx, stroke, text, ...body } : null;
+  const draw = glyph && text ? { glyph: glyph.name, px: iconPx, stroke, text, ...body } : null;
   const lack = [
     ...(glyph ? [] : [missing("No icon glyph is passed to the map.")]),
     ...(text ? [] : [missing("The scheme has no icon action text.")]),
@@ -928,7 +928,7 @@ function iconCard(ctx, id) {
           ];
     const sizes = ctx.families.find((f) => f.id === "size")?.steps.map((s) => px(s.value)) ?? [];
     return {
-      swatch: { kind: "icon", nodes: glyph?.nodes ?? null, px: iconPx, stroke },
+      swatch: { kind: "icon", glyph: glyph?.name ?? null, px: iconPx, stroke },
       where: null,
       sections: [
         {
@@ -973,7 +973,7 @@ function iconCard(ctx, id) {
   ];
   const strokes = ctx.families.find((f) => f.id === "stroke-width")?.steps.map((s) => Number(s.value)) ?? [];
   return {
-    swatch: { kind: "icon", nodes: glyph?.nodes ?? null, px: 28, stroke },
+    swatch: { kind: "icon", glyph: glyph?.name ?? null, px: 28, stroke },
     where: null,
     sections: [
       {
@@ -997,7 +997,7 @@ const BUILDERS = [typeCard, spacingCard, shapeCard, elevationCard, layerCard, mo
  * The card of one decision in one mode, or null for a token no scope card covers. ctx holds
  * { scheme, grammar, mode, reasons, decisions, families, index, chain, glyph }: decisions are this mode's,
  * by id; families the shared scales; index the mode's color index (nodes and readers); chain(path) the
- * alias chain in the mode's token index; glyph the icon the map draws, { name, nodes }, or null.
+ * alias chain in the mode's token index; glyph the icon the map draws, { name }, or null (its outline is a static file the docs page loads).
  */
 const CONNECTIONS = new WeakMap();
 export function scopeCard(context, id) {
