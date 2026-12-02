@@ -149,42 +149,107 @@ function textOf(samples = {}, role) {
   return byRole[role] ?? null;
 }
 
+const TYPE_PROPERTIES = ["font-size", "line-height", "font-weight", "font-family"];
+const WEIGHT_NAMES = { 300: "Light", 400: "Regular", 500: "Medium", 600: "Semibold", 700: "Bold", 800: "Extra bold" };
+
+// The grammar's phrase for one job of a type property, without its principle: "Open leading lets the eye …".
+const jobHow = (ctx, property, job) => {
+  const how = (ctx.grammar.mapping ?? []).find((m) => m.property === property)?.jobs?.find((j) => j.id === job)?.how;
+  if (!how) return null;
+  const plain = how.replace(/^[^→]+→\s*/, "");
+  // The kind's name (open, snug, tight) stays in the trace; the card says what the spacing does.
+  const unnamed = plain.replace(/^(open|snug|tight)\s+(leading\s+)?/i, "");
+  return unnamed === plain ? plain : /^[a-z]/.test(unnamed) ? `Line spacing ${unnamed}` : unnamed;
+};
+
 function typeCard(ctx, id) {
-  const role = /^type\.([a-z]+)\.font-size$/.exec(id)?.[1];
+  const [, role, property] = /^type\.([a-z]+)\.(font-size|line-height|font-weight|font-family)$/.exec(id) ?? [];
   if (!role) return null;
-  const size = ctx.px(id);
+  const size = ctx.px(`type.${role}.font-size`);
   const family = ctx.value(`type.${role}.font-family`);
   const weight = ctx.value(`type.${role}.font-weight`);
   const line = lineBoxPx(ctx.value(`type.${role}.line-height`), size);
   const d = ctx.decisions[id];
   const values = answerOf(ctx, "typography.values");
-  // The grammar's smallest-text job names the desk floor; it holds where body text is small (dense data).
-  const job = (ctx.grammar.mapping ?? [])
-    .find((m) => m.property === "font-size")
-    ?.jobs?.find((j) => j.id === "smallest-text");
-  const floor =
-    values?.option === "small" ? Number(/(\d+)px resolves at desk distance/.exec(job?.how ?? "")?.[1]) || null : null;
   const rows = [];
-  if (floor) rows.push(meter(size, floor, 24, `${fmt(size)}px`), note(`Floor ${floor}px: readable at a desk.`));
-  else if (values && d?.graph?.gets)
-    rows.push(note(role === "body" ? `${values.label}, by your answer: ${d.graph.gets}.` : sentence(d.graph.gets)));
+  let hint = null;
+  let specimenTag = `Specimen · set at ${fmt(size)}px`;
+  if (property === "font-size") {
+    // The grammar's smallest-text job names the desk floor; it holds where body text is small (dense data).
+    const job = (ctx.grammar.mapping ?? [])
+      .find((m) => m.property === "font-size")
+      ?.jobs?.find((j) => j.id === "smallest-text");
+    const floor =
+      values?.option === "small" ? Number(/(\d+)px resolves at desk distance/.exec(job?.how ?? "")?.[1]) || null : null;
+    if (floor) rows.push(meter(size, floor, 24, `${fmt(size)}px`), note(`Floor ${floor}px: readable at a desk.`));
+    else if (values && d?.graph?.gets)
+      rows.push(note(role === "body" ? `${values.label}, by your answer: ${d.graph.gets}.` : sentence(d.graph.gets)));
+    const sizes = ctx.families.find((f) => f.id === "font-size")?.steps.map((s) => px(s.value)) ?? [];
+    hint = scaleHint(sizes, size, { ask: "What do you read first?", word: "size", mark: fmt(size) });
+    // The rank phrase is the role the size plays: "The body size", "A heading size".
+    if (hint) hint = { ...hint, say: d?.graph?.role ? capital(d.graph.role) : hint.say };
+  } else if (property === "line-height") {
+    // The line box and its ratio to the size, then the reason the grammar gives this kind of line.
+    const ratio = size && line ? Math.round((line / size) * 100) / 100 : null;
+    if (line) rows.push(facts([`Line box ${fmt(line)}px`, ...(ratio ? [`${fmt(ratio)}× the size`] : [])], null));
+    const kind = ratio === null ? null : ratio >= 1.5 ? "open" : ratio <= 1.3 ? "tight" : "snug";
+    const why = kind && jobHow(ctx, "line-height", kind);
+    if (why) rows.push(note(sentence(why)));
+    else rows.push(missing(`The grammar gives no reason for the ${role} line height.`));
+    specimenTag = `Specimen · ${fmt(line)}px line on ${fmt(size)}px text`;
+  } else if (property === "font-weight") {
+    const w = Number(weight);
+    rows.push(facts([`Weight ${weight}`, ...(WEIGHT_NAMES[w] ? [WEIGHT_NAMES[w]] : [])], null));
+    const why = jobHow(ctx, "font-weight", "rank-the-roles");
+    rows.push(why ? note(sentence(why)) : missing("The grammar gives no reason for this weight."));
+    const weights = Object.keys(ctx.decisions)
+      .filter((k) => /^type\.[a-z]+\.font-weight$/.test(k))
+      .map((k) => Number(ctx.value(k)));
+    const bodySize = ctx.px("type.body.font-size");
+    const bodyWeight = Number(ctx.value("type.body.font-weight"));
+    const times = bodySize ? Math.round((size / bodySize) * 100) / 100 : null;
+    hint = scaleHint(weights, w, { ask: "What do you read first?", word: "weight", mark: String(weight) });
+    if (hint)
+      hint = {
+        ...hint,
+        say:
+          role === "body"
+            ? "The base of the hierarchy"
+            : times && times > 1 && times < 1.25 && w > bodyWeight
+              ? `Only ${fmt(times)}× body size, so weight ranks it`
+              : times && times > 1 && w > bodyWeight
+                ? `${fmt(times)}× body size, and heavier than body`
+              : times && times > 1
+                ? `${fmt(times)}× body size, at body weight`
+                : "Smaller than body",
+      };
+    specimenTag = `Specimen · weight ${weight} at ${fmt(size)}px`;
+  } else {
+    const name = firstFamily(family);
+    rows.push(facts([name ?? "No family"], null));
+    const gets = d?.graph?.gets;
+    rows.push(
+      gets
+        ? note(sentence(gets))
+        : note(`${capital(role)} text is set in ${name ?? "the scheme's typeface"}, one of the families it draws.`),
+    );
+    specimenTag = `Specimen · ${name} at ${fmt(size)}px`;
+  }
   const text = textOf(ctx.scheme.samples, role);
   if (!text) rows.push(missing(`The scheme has no sentence to set in the ${role} role.`));
   const specimen = text && {
-    tag: `Specimen · set at ${fmt(size)}px`,
+    tag: specimenTag,
     as: `as ${role} text · ${firstFamily(family)} · ${weight} · on surface.canvas`,
     draw: { kind: "text", text, family, px: size, line, weight },
   };
-  const sizes = ctx.families.find((f) => f.id === "font-size")?.steps.map((s) => px(s.value)) ?? [];
-  const hint = scaleHint(sizes, size, { ask: "What do you read first?", word: "size", mark: fmt(size) });
   const { shared, pointsHere } = sharesOf(ctx, id);
+  const family2 = (n) => ctx.value(n.token.replace(/\.[a-z-]+$/, ".font-family"));
   return {
     swatch: { kind: "type", family },
     where: null,
     sections: [{ ask: "Can you read it?", rows, specimen }],
-    // The rank phrase is the role the size plays: "The body size", "A heading size".
-    hint: hint && { ...hint, say: d?.graph?.role ? capital(d.graph.role) : hint.say },
-    shared: shared.map((n) => ({ ...n, families: [family, ctx.value(n.token.replace(/font-size$/, "font-family"))] })),
+    hint,
+    shared: shared.map((n) => ({ ...n, families: [family, family2(n)] })),
     pointsHere,
   };
 }
