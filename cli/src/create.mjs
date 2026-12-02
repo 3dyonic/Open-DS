@@ -16,9 +16,14 @@ import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentsMd, skillSection } from "./agents.mjs";
 import { booklets } from "./brief.mjs";
-import { componentsFor, packagesFor } from "./components.mjs";
+import { baseCss, componentsFor, packagesFor, withImports } from "./components.mjs";
+import { compositeComponents, compositePackages, docSiteFiles } from "./doc-site.mjs";
 import { docsLlms, docsPages } from "./docs.mjs";
-import { assetRoots, focusedSkills, grammar, loadScheme } from "./schemes.mjs";
+import { emptyOverlay } from "./overlay.mjs";
+import { schemeValidator } from "./build.mjs";
+import { packageSource, readPackageFolder } from "./package-folder.mjs";
+import { buildProject, joinProject, overlayValidator, PROJECT_FILES } from "./project.mjs";
+import { assetRoots, focusedSkills, grammar, loadScheme, storedScheme } from "./schemes.mjs";
 
 const VERSION = JSON.parse(
   readFileSync(
@@ -29,11 +34,13 @@ const VERSION = JSON.parse(
 
 const DEV_DEPENDENCIES = {
   "@docusaurus/core": "^3.10.2",
+  "@docusaurus/faster": "^3.10.2",
   "@docusaurus/preset-classic": "^3.10.2",
   "@docusaurus/types": "^3.10.2",
   "@mdx-js/react": "^3.1.0",
   "@storybook/addon-docs": "^10.6.5",
   "@storybook/react-vite": "^10.6.5",
+  "@tailwindcss/postcss": "^4.3.3",
   "@tailwindcss/vite": "^4.3.3",
   "@types/react": "^19.1.13",
   "@types/react-dom": "^19.1.9",
@@ -43,6 +50,7 @@ const DEV_DEPENDENCIES = {
   "style-dictionary": "^5.7.1",
   tailwindcss: "^4.3.3",
   typescript: "^5.9.2",
+  "unist-util-visit": "^5.0.0",
   vite: "^8.3.5",
 };
 
@@ -63,7 +71,7 @@ function readme(scheme, name, brands) {
     "",
     "```bash",
     "npm install",
-    "npm run storybook   # the components, at http://localhost:6006",
+    "npm run storybook   # the components, at http://127.0.0.1:6006",
     "npm run docs        # the docs, at http://localhost:3000",
     "```",
     "",
@@ -79,7 +87,9 @@ function readme(scheme, name, brands) {
     "| `src/styles/index.css` | Tailwind, the built tokens, the theme and the base styles. |",
     "| `stories/` | Storybook stories, with the usage rules next to each component. |",
     "| `docs/` | The Docusaurus docs: reasons, voice, foundations, components, themes. |",
-    "| `scheme.json` | The answer map: every decision with why and because, every usage rule, the voice. |",
+    "| `overlay.json` | Your changes to the source scheme: answers, picks, usage rules and tokens, each with a why and a because. Edit it, then run `npx open-ds build`. |",
+    "| `build/scheme.json` | The answer map that the build joins from the source and your overlay: every decision with why and because, every usage rule, the voice. Do not edit it. |",
+    "| `open-ds.lock` | The versions and hashes the scheme was built from. `npx open-ds upgrade` moves it to a new source. |",
     "| `AGENTS.md`, `context/`, `.claude/skills/` | What a coding agent reads before it writes UI. AGENTS.md holds the rules that always apply; `context/` holds one short booklet per component, color and task, and a router (`index.json`) that says what to load for a file. |",
     "",
     `Themes: ${scheme.themes.map((t) => t.id).join(", ")}.${brands.length > 1 ? ` Set \`data-brand\` on \`<html>\` to pick a brand.` : ""} Add the class \`dark\` for dark mode.`,
@@ -90,6 +100,10 @@ function readme(scheme, name, brands) {
     "npm run why -- typography.definition",
     "npm run when -- destructive action",
     "```",
+    "",
+    "## Change the scheme",
+    "",
+    "Write each change in `overlay.json`, with a why and a because, then run `npx open-ds build`. A changed answer moves no value: the build lists the rules, variants and picks that cite it. Edit each one in the overlay, or add its id to `reviewed`. `npx open-ds build --strict` fails while any item is open.",
     "",
     "## Built on open source",
     "",
@@ -102,7 +116,34 @@ function readme(scheme, name, brands) {
   ].join("\n");
 }
 
-/** Writes a design system project for a scheme into dir. Returns what it wrote. */
+/**
+ * The scheme a source and an overlay make, checked, before create writes anything. expectHash is the
+ * built file's hash a package folder recorded; a different result fails.
+ */
+function joinedScheme(source, overlay, g, roots, expectHash) {
+  const r = joinProject({
+    source,
+    overlay,
+    g,
+    stored: storedScheme(source.id, roots),
+    validate: schemeValidator(roots),
+    validateOverlay: overlayValidator(roots),
+  });
+  if (!r.ok)
+    throw new Error(
+      `The ${source.id} scheme with this overlay fails its checks: ${[...r.problems, ...r.results.flatMap((x) => x.findings)].slice(0, 5).join("; ")}`,
+    );
+  if (expectHash && r.hash !== expectHash)
+    throw new Error(
+      `The overlay joins to another scheme than the folder's ${PROJECT_FILES.built}. Export the folder again with this open-ds.`,
+    );
+  return r.scheme;
+}
+
+/**
+ * Writes a design system project for a scheme into dir. Returns what it wrote. overlay is the user's
+ * layer on the source (an empty overlay by default); every generated file comes from the joined scheme.
+ */
 export function createProject(
   schemeId,
   dir,
@@ -111,10 +152,14 @@ export function createProject(
     openDs = `^${VERSION}`,
     overwrite = false,
     roots = assetRoots(),
+    overlay,
+    expectHash,
   } = {},
 ) {
-  const scheme = loadScheme(schemeId, roots);
+  const source = loadScheme(schemeId, roots);
   const g = grammar(roots);
+  const layer = overlay ?? emptyOverlay(source);
+  const scheme = overlay ? joinedScheme(source, layer, g, roots, expectHash) : source;
   const brands = Object.keys(scheme.tokens.brands);
   if (brand && !brands.includes(brand))
     throw new Error(
@@ -215,7 +260,13 @@ export function createProject(
 
   // The scheme's inventory, plus the components those import, and their styles.
   const components = componentsFor(scheme, roots);
-  for (const c of components) {
+  // The docs' composites draw with ui components the scheme may leave out. Those are written
+  // for the docs too, and the index exports only the scheme's own.
+  const written = withImports(
+    [...new Set([...components, ...compositeComponents(roots)])],
+    roots,
+  );
+  for (const c of written) {
     write(
       `src/components/ui/${c}.tsx`,
       readFileSync(join(roots.ui, "components", `${c}.tsx`), "utf8").replaceAll(
@@ -228,7 +279,7 @@ export function createProject(
     write(`src/lib/${lib}`, readFileSync(join(roots.ui, "lib", lib), "utf8"));
   write(
     "src/styles/base.css",
-    readFileSync(join(roots.ui, "styles.css"), "utf8"),
+    baseCss(roots.ui),
   );
   write(
     "src/index.ts",
@@ -288,8 +339,8 @@ export function createProject(
     );
   }
 
-  // The guide (OD-178): the Introduction and Foundations pages and the docs-page blocks. They read this
-  // project's scheme.json through stories/guide/guide-data.ts, which comes from the project template.
+  // The guide: the Introduction and Foundations pages and the docs-page blocks. They read this
+  // project's build/scheme.json through stories/guide/guide-data.ts, which comes from the project template.
   const guideDir = join(roots.stories, "guide");
   if (existsSync(guideDir))
     for (const f of readdirSync(guideDir).filter(
@@ -302,7 +353,7 @@ export function createProject(
           `from "./scale-map.mjs"`,
         ),
       );
-  // The scale map (OD-223) the guide reads: the same file the docs, the CLI and the MCP use.
+  // The scale map the guide reads: the same file the docs, the CLI and the MCP use.
   for (const f of ["scale-map.mjs", "scale-map.d.mts"])
     write(
       `stories/guide/${f}`,
@@ -312,8 +363,16 @@ export function createProject(
       ),
     );
 
-  // The answer map and the situations the usage rules name.
-  write("scheme.json", json(scheme));
+  // The scheme as layers: the overlay the user edits. The build joins it with the source and writes
+  // build/scheme.json, the file every reader reads, and the lockfile.
+  write(PROJECT_FILES.overlay, json(layer));
+  const built = buildProject(dir, { roots, raised: [], newSource: true });
+  if (!built.ok)
+    throw new Error(
+      `The ${scheme.id} scheme fails its checks: ${[...built.problems, ...built.results.flatMap((r) => r.findings)].slice(0, 5).join("; ")}`,
+    );
+  files.push(...built.written);
+  // The situations the usage rules name.
   write(
     ".open-ds/grammar.json",
     json({
@@ -333,8 +392,14 @@ export function createProject(
     ),
   );
 
-  // The docs pages.
-  const pages = docsPages(scheme, g, roots);
+  // The docs pages, and the composites their directives name.
+  for (const [rel, text] of Object.entries(
+    docSiteFiles(roots, {
+      components: withImports(compositeComponents(roots), roots),
+    }),
+  ))
+    write(`docs/src/${rel}`, text);
+  const pages = docsPages(scheme, g, roots, { tokensId: source.id });
   for (const [rel, text] of Object.entries(pages))
     write(`docs/docs/${rel}`, text);
   write("docs/static/llms.txt", docsLlms(scheme, pages));
@@ -345,7 +410,7 @@ export function createProject(
     "AGENTS.md",
     agentsMd(scheme, g, { brand: defaultBrand, components, project: true }),
   );
-  // The booklets and the router (OD-205): the context engine's short answers, as files.
+  // The booklets and the router: the context engine's short answers, as files.
   for (const [rel, text] of Object.entries(
     booklets(scheme, g, components, roots),
   ))
@@ -370,7 +435,8 @@ export function createProject(
       description: `${scheme.name}: a design system built from the Open DS scheme ${scheme.id}.`,
       main: "src/index.ts",
       scripts: {
-        tokens: "node tokens/build.mjs",
+        // The joined scheme first: Storybook, the docs and the agent files read build/scheme.json.
+        tokens: "open-ds build && node tokens/build.mjs",
         typecheck: "npm run tokens && tsc --noEmit",
         storybook: "npm run tokens && storybook dev -p 6006",
         "build-storybook":
@@ -379,13 +445,14 @@ export function createProject(
         "build-docs": "npm run tokens && docusaurus build docs",
         build:
           "npm run typecheck && npm run build-storybook && npm run build-docs",
-        why: `open-ds why ${scheme.id}`,
-        when: `open-ds when ${scheme.id}`,
+        why: "open-ds why .",
+        when: "open-ds when .",
       },
       dependencies: {
         react: "^19.1.1",
         "react-dom": "^19.1.1",
-        ...packagesFor(components, roots),
+        ...packagesFor(written, roots),
+        ...compositePackages(roots),
       },
       devDependencies: { "open-ds": openDs, ...DEV_DEPENDENCIES },
       // Docusaurus's dev server pulls sockjs, whose latest release still asks for uuid@8, so every
@@ -408,4 +475,15 @@ export function createProject(
   };
   writeFileSync(join(dir, "open-ds.json"), json(record));
   return record;
+}
+
+/**
+ * Writes a design system project from a package folder (the folder open-ds export writes). The folder's
+ * lockfile hashes are checked first, and its source must be the installed one. Returns what it wrote.
+ */
+export function createFromFolder(folder, dir, options = {}) {
+  const roots = options.roots ?? assetRoots();
+  const pkg = readPackageFolder(folder);
+  const source = packageSource(pkg, roots);
+  return createProject(source.id, dir, { ...options, roots, overlay: pkg.overlay, expectHash: pkg.lock.built.sha256 });
 }

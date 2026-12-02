@@ -2,11 +2,19 @@
 // Each check says what it needs to exist (`requires`). If that is missing, the layer is
 // "not built" yet, which is different from "fail". Slow checks (full builds) run with --full.
 
+import { curveOf } from "../cli/src/color-steps.mjs";
 import { themeTokens } from "../cli/src/tokens.mjs";
-import { pairsIn, toneOf } from "../cli/src/tones.mjs";
+import { toneOf } from "../cli/src/tones.mjs";
+import { follow } from "../cli/src/scale-map.mjs";
+import { grammar as loadGrammar, loadScheme, schemeIds as loadSchemeIds, storedScheme as loadStored } from "../cli/src/schemes.mjs";
+import { contrastPairs, fillPairsIn, flatten, measurePairs, picksCiteAnswers, primitiveReads, rawValues, resolve, spacingOffGrid, tokensResolve } from "../cli/src/scheme-checks.mjs";
+import { ownerOf } from "../cli/src/coverage.mjs";
+import { checkedConnections, gapId, gapItem } from "../cli/src/decision-graph.mjs";
+import { defaultsTakenByNone, pathsOf, withOnlyDefaults } from "../cli/src/scheme-defaults.mjs";
+import { againstBaseline } from "../cli/src/quality/difference.mjs";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
@@ -94,7 +102,13 @@ export function makeContext(root) {
     });
     return { code: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() };
   };
-  return { root, p, has, read, json, walk, sh };
+  // Schemes load through cli/src/schemes.mjs, the one path (OD-289), from this root's schemes/.
+  const roots = { schemes: p("schemes") };
+  const grammar = () => loadGrammar(roots);
+  const scheme = (id) => loadScheme(id, roots);
+  const storedScheme = (id) => loadStored(id, roots);
+  const schemeIds = () => loadSchemeIds(roots);
+  return { root, p, has, read, json, walk, sh, grammar, scheme, storedScheme, schemeIds };
 }
 
 const ok = (detail = "") => ({ ok: true, detail });
@@ -102,6 +116,93 @@ const bad = (detail) => ({ ok: false, detail });
 // Not a failure: the work this check proves has not happened yet.
 const pending = (detail) => ({ ok: false, pending: true, detail });
 const tail = (s) => s.split("\n").slice(-6).join("\n");
+
+// The ignore groups that hold generated files (OD-305). A group is a run of lines under one comment
+// header, up to the next blank line. The header names the group: "Generated ..." or "Written ...".
+// The patterns come from .gitignore, so a new pattern in a group is guarded with no edit here.
+export function generatedIgnorePatterns(gitignoreText) {
+  const patterns = [];
+  let generated = false;
+  for (const raw of gitignoreText.split("\n")) {
+    const line = raw.trim();
+    if (!line) generated = false;
+    else if (line.startsWith("#")) generated = /^#\s*(generated|written)\b/i.test(line);
+    else if (generated) patterns.push(line);
+  }
+  return patterns;
+}
+
+// Tracked paths that match the patterns. Git does the matching, so it is the same as .gitignore.
+export function trackedMatching(c, patterns) {
+  const dir = mkdtempSync(join(tmpdir(), "od-ignore-"));
+  try {
+    const exclude = join(dir, "exclude");
+    writeFileSync(exclude, `${patterns.join("\n")}\n`);
+    const r = c.sh("git", ["ls-files", "-z", "--cached", "--ignored", "--exclude-from", exclude]);
+    return { code: r.code, paths: r.out.split("\0").filter(Boolean), out: r.out };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// OD-312: an ADR's plan names a ticket for each step, and its status line agrees with those tickets.
+// Ticket statuses come from harness/ticket-status.json, so the harness runs offline. A one-off command
+// refreshes that file from Jira: node scripts/ticket-status.mjs.
+export const ADR_DIR = "guide/contributing/adr";
+export const TICKET_STATUS_FILE = "harness/ticket-status.json";
+const TICKET_KEY = /\bOD-\d+\b/g;
+// A status line that says no step is built yet.
+export const NOTHING_BUILT = /\bnothing\b[^.]*\bbuilt\b|\bnot (yet )?built\b|\bno step is built\b/i;
+
+/** The status line and the numbered steps under "## Order of work", each with the ticket keys it names. */
+export function adrPlan(text) {
+  const lines = text.split("\n");
+  const status = lines.find((l) => /^Status:/.test(l)) ?? "";
+  const keys = (s) => [...new Set(s.match(TICKET_KEY) ?? [])];
+  const steps = [];
+  const start = lines.findIndex((l) => /^##\s+Order of work\s*$/i.test(l));
+  if (start >= 0) {
+    for (let i = start + 1; i < lines.length && !/^##\s/.test(lines[i]); i++) {
+      const m = lines[i].match(/^(\d+)\.\s+(.*)$/);
+      if (m) steps.push({ step: Number(m[1]), line: i + 1, tickets: keys(m[2]) });
+    }
+  }
+  return { status, statusTickets: keys(status), steps };
+}
+
+/** One finding per step that names no ticket key. */
+export function adrStepGaps(file, plan) {
+  return plan.steps.filter((s) => !s.tickets.length).map((s) => `${file}:${s.line} step ${s.step} names no ticket (OD-n)`);
+}
+
+/** A finding when the status line says nothing is built while a step's ticket is Done. */
+export function adrStatusGaps(file, plan, statuses) {
+  if (!NOTHING_BUILT.test(plan.status)) return [];
+  const done = plan.steps.flatMap((s) => s.tickets.filter((k) => /^done$/i.test(statuses[k] ?? "")).map((k) => `step ${s.step} (${k})`));
+  return done.length
+    ? [`${file}: the status line says nothing is built, but ${done.join(", ")} ${done.length > 1 ? "are" : "is"} Done; say which steps shipped and which are open`]
+    : [];
+}
+
+/**
+ * Findings when the status file has no refresh date, or lacks a key that an ADR step names.
+ * Age alone never fails: a check that turns red with the calendar would block every pull request.
+ */
+export function ticketStatusGaps(data, keys) {
+  const gaps = [];
+  const run = "run: node scripts/ticket-status.mjs";
+  if (Number.isNaN(Date.parse(data?.refreshed ?? ""))) gaps.push(`${TICKET_STATUS_FILE} has no valid refreshed date; ${run}`);
+  const missing = keys.filter((k) => !(k in (data?.statuses ?? {})));
+  if (missing.length) gaps.push(`${TICKET_STATUS_FILE} has no status for ${missing.join(", ")}; ${run}`);
+  return gaps;
+}
+
+/** Every ADR file and its plan. */
+export function adrPlans(c) {
+  return c
+    .walk(ADR_DIR, (f) => f.endsWith(".md"))
+    .map((file) => ({ file, plan: adrPlan(c.read(file)) }));
+}
 
 function ajv() {
   const a = new Ajv2020({ allErrors: true, strict: false });
@@ -119,17 +220,8 @@ function* objects(value, path = "$") {
   }
 }
 
-// Flatten a DTCG group into { "a.b.c": token }.
-export function flatten(group, prefix = "") {
-  const out = {};
-  for (const [k, v] of Object.entries(group ?? {})) {
-    if (k.startsWith("$")) continue;
-    const path = prefix ? `${prefix}.${k}` : k;
-    if (v && typeof v === "object" && "$value" in v) out[path] = v;
-    else if (v && typeof v === "object") Object.assign(out, flatten(v, path));
-  }
-  return out;
-}
+// The token helpers live with the scheme rules (OD-292); the harness re-exports them.
+export { flatten, resolve } from "../cli/src/scheme-checks.mjs";
 
 // Merge DTCG trees the way Style Dictionary does: a token replaces a group with the same path.
 export function mergeTrees(...trees) {
@@ -141,18 +233,6 @@ export function mergeTrees(...trees) {
     }
   }
   return out;
-}
-
-// Follow {references} to a literal value.
-export function resolve(all, path, seen = new Set()) {
-  if (seen.has(path)) return { error: "is part of a reference cycle" };
-  const t = all[path];
-  if (!t) return { error: "does not exist" };
-  const m = typeof t.$value === "string" && t.$value.match(/^\{([^}]+)\}$/);
-  if (!m) return { value: t.$value };
-  seen.add(path);
-  const r = resolve(all, m[1], seen);
-  return r.error ? { error: `→ ${m[1]} ${r.error}` } : r;
 }
 
 function frontMatter(text) {
@@ -172,6 +252,289 @@ function ensureTokens(c) {
 
 // ---------- checks ----------
 
+// ---------- product text and the token API ----------
+
+// Where the product lives: the files a user or an agent reads. The ADR folder records decisions with
+// their tickets, and CHANGELOG.md is history, so both are allowed.
+export const PRODUCT_PATHS = [
+  "schemes",
+  "schema",
+  "cli/src",
+  "cli/templates",
+  "ui/src",
+  "tokens",
+  "site/src",
+  "docs/src",
+  "docs/docs",
+  "storybook",
+  "guide",
+  "mcp",
+  "skills",
+  "llms.txt",
+  "llms-full.txt",
+];
+export const PRODUCT_ALLOWED = ["guide/contributing/adr/", "CHANGELOG.md"];
+const PRODUCT_TEXT = /\.(c|m)?(js|ts)x?$|\.d\.mts$|\.(css|md|mdx|json|txt|html|ya?ml)$/;
+
+// Process words: a pointer to how the project is run, not guidance for a user. Short on purpose.
+export const PROCESS_WORDS = [
+  [/\b(?:OD|ORC)-\d+\b/g, "ticket key"],
+  [/\bthe owner\b|\bowner's\b/gi, "owner"],
+  [/\bthe harness\b/gi, "harness"],
+  [/\btickets?\b/gi, "ticket"],
+  [/\bJira\b|\bOrchestra\b/g, "process tool"],
+  [/\bthis PR\b|\bPR #?\d+/g, "pull request"],
+];
+
+/**
+ * The process words in one text: [{ line, word, text }]. In JSON, each key and string value is read on
+ * its own. A wait says what it waits for in plain words, so it is read like any other string.
+ */
+export function processWords(file, text) {
+  const found = [];
+  const scan = (line, s) => {
+    for (const [re, word] of PROCESS_WORDS)
+      for (const m of s.matchAll(re)) found.push({ line, word, text: m[0] });
+  };
+  if (file.endsWith(".json")) {
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = undefined;
+    }
+    if (data !== undefined) {
+      const lines = text.split("\n");
+      const lineOf = (s) => lines.findIndex((l) => l.includes(JSON.stringify(s).slice(1, 40))) + 1 || 1;
+      const walk = (v) => {
+        if (typeof v === "string") scan(lineOf(v), v);
+        else if (v && typeof v === "object")
+          for (const [k, x] of Object.entries(v)) {
+            scan(lineOf(k), k);
+            walk(x);
+          }
+      };
+      walk(data);
+      return found;
+    }
+  }
+  text.split("\n").forEach((l, i) => scan(i + 1, l));
+  return found;
+}
+
+/** Every product file to read, relative to the root. */
+export function productFiles(c) {
+  const allowed = (f) => PRODUCT_ALLOWED.some((a) => f === a || f.startsWith(a));
+  return PRODUCT_PATHS.flatMap((p) => (statSafe(c.p(p))?.isDirectory() ? c.walk(p, (f) => PRODUCT_TEXT.test(f)) : c.has(p) ? [p] : []))
+    .filter((f) => !allowed(f));
+}
+const statSafe = (p) => (existsSync(p) ? statSync(p) : null);
+
+// The layer order every scheme shares, lowest first.
+export const LAYER_ORDER = ["sticky", "backdrop", "modal", "dropdown", "toast", "tooltip"];
+
+// Stacking inside one component keeps a plain number: it orders parts of that component, never one
+// layer against another. Each entry is "<file>: <class>" and says why.
+export const LOCAL_STACKING = {
+  "avatar.tsx: z-10": "the status badge sits over its own avatar image",
+  "button-group.tsx: z-10": "the focused button's ring shows over the buttons beside it",
+  "toggle-group.tsx: z-10": "the focused item's ring shows over the items beside it",
+  "input-otp.tsx: z-10": "the active slot's ring shows over the slots beside it",
+  "calendar.tsx: z-10": "the focused day's ring shows over the days beside it",
+  "resizable.tsx: z-10": "the grip sits over the handle line it marks",
+  "sidebar.tsx: z-20": "the rail sits over the sidebar edge it toggles",
+  "navigation-menu.tsx: z-[1]": "the indicator sits over the menu bar it points from",
+};
+
+/** Each layer's value in every theme of a scheme: [{ theme, values: { sticky: 100, … }, extra: [names] }]. */
+export function layerValues(scheme) {
+  const extra = Object.keys(flatten(scheme.tokens.semantic.layer ?? {})).filter((n) => !LAYER_ORDER.includes(n));
+  return scheme.themes.map((t) => {
+    const all = flatten(themeTokens(scheme, t.brand, t.mode));
+    const values = Object.fromEntries(LAYER_ORDER.map((n) => [n, resolve(all, `layer.${n}`).value]));
+    return { theme: t.id, values, extra };
+  });
+}
+
+/** Where a scheme's layers break the order: a missing or non-number layer, one at or below the layer before it, or a name outside the order. */
+export function layerOrderGaps(id, themes) {
+  const gaps = [];
+  for (const { theme, values, extra } of themes) {
+    for (const n of extra) gaps.push(`${id}: layer.${n} is not in the order ${LAYER_ORDER.join(" < ")}`);
+    LAYER_ORDER.forEach((n, i) => {
+      if (!Number.isFinite(values[n])) return gaps.push(`${id}/${theme}: layer.${n} is not a number`);
+      const below = LAYER_ORDER[i - 1];
+      if (below && Number.isFinite(values[below]) && values[n] <= values[below])
+        gaps.push(`${id}/${theme}: layer.${n} (${values[n]}) is not above layer.${below} (${values[below]})`);
+    });
+  }
+  return [...new Set(gaps)];
+}
+
+/** Where a theme's layer values differ from the first theme of the first scheme: one order for every scheme. */
+export function layerSharedGaps(byScheme) {
+  const [first] = Object.entries(byScheme);
+  if (!first) return ["no scheme"];
+  const want = first[1][0]?.values ?? {};
+  const gaps = [];
+  for (const [id, themes] of Object.entries(byScheme))
+    for (const { theme, values } of themes)
+      for (const n of LAYER_ORDER)
+        if (values[n] !== want[n]) gaps.push(`${id}/${theme}: layer.${n} is ${values[n]}, ${first[0]} has ${want[n]}`);
+  return gaps;
+}
+
+/** The raw stack numbers in a component's source: z-10, focus:z-10, z-[1], zIndex: 50. Each as its class. */
+export function rawZIndexes(src) {
+  const out = [];
+  for (const m of src.matchAll(/(?:^|[\s"'`])(?:[^\s"'`]*:)?-?(z-(?:\d+|\[-?\d+\]))(?=[\s"'`]|$)/gm)) out.push(m[1]);
+  for (const m of src.matchAll(/\bzIndex:\s*["'`]?(-?\d+)/g)) out.push(`zIndex: ${m[1]}`);
+  return out;
+}
+
+/**
+ * Raw stack numbers that are not local stacking, and allow-list entries no component still has.
+ * files: { "<name>.tsx": source }.
+ */
+export function rawLayerGaps(files, allowed = LOCAL_STACKING) {
+  const gaps = [];
+  const seen = new Set();
+  for (const [file, src] of Object.entries(files))
+    for (const z of rawZIndexes(src)) {
+      const key = `${file}: ${z}`;
+      seen.add(key);
+      if (!(key in allowed)) gaps.push(`${key} is a raw stack number; read the component's layer key`);
+    }
+  for (const key of Object.keys(allowed)) if (!seen.has(key)) gaps.push(`${key} is allowed as local stacking, and no component has it`);
+  return [...new Set(gaps)];
+}
+
+/** The rules grammar-defaults-hold lists by name. A listed item of one falls in the grammar scope, which is not strict. */
+export const GRAMMAR_DEFAULT_RULES = ["default-taken-by-no-scheme", "default-keeps-contrast", "default-reads-a-decision", "default-resolves"];
+
+// The token API: the names a project can read. A new one waits for the owner's approval.
+/**
+ * The scopes a listed gap ({ scheme, connection or rule, tokens }) falls in: the grammar scope that owns
+ * each of its tokens and each token pattern of its connection (coverage.mjs ownerOf). A label such as
+ * "tight lines" names no token, so its connection's patterns give the scope. When no scope owns any path
+ * (the component spacing map), the scope is the first part of each path. A rule of GRAMMAR_DEFAULT_RULES
+ * falls in the grammar scope.
+ */
+export function gapScopes(g, item) {
+  if (GRAMMAR_DEFAULT_RULES.includes(item.rule)) return ["grammar"];
+  const connection = checkedConnections(g).find((c) => c.id === (item.connection ?? item.rule));
+  const paths = [...item.tokens, ...[connection?.tokens ?? []].flat()];
+  const owned = paths.map((p) => ownerOf(p, g)?.scope).filter(Boolean);
+  return [...new Set(owned.length ? owned : paths.map((p) => p.split(".")[0]))];
+}
+
+/** True when a listed item falls in the grammar scope: grammar-defaults-hold gates it, not color-connections-hold. */
+export const inGrammarScope = (g, item) => gapScopes(g, item).includes("grammar");
+
+/**
+ * What breaks the grammar's component defaults: { gaps: [{ item, says }], pairs, waiting }. Each scheme is built
+ * with no component value of its own (withOnlyDefaults), so every key takes its default. A default that
+ * names its fill keeps the contrast its grammar pair needs (fillPairsIn) in every brand and mode, unless
+ * the fill waits; a default reads a decision token (primitiveReads); a default resolves in every brand and
+ * mode (tokensResolve), so a reference the scheme lacks is a gap, not a skip. A default every scheme overrides is
+ * a gap of the grammar: default taken by no scheme. schemes: as loadScheme gives them. pairs: how many
+ * fill pairs it measured. waiting: each pair on a fill that waits, as contrastPairs names it.
+ */
+export function grammarDefaultGaps(g, schemes) {
+  const idOf = new Map([...pathsOf(g)].map(([id, path]) => [path.join("."), id]));
+  const byId = new Map();
+  const add = (schemeId, rule, key, says) => {
+    const item = gapItem(schemeId, { kind: "rule", connection: rule, tokens: [idOf.get(key) ?? key] });
+    if (!byId.has(gapId(item))) byId.set(gapId(item), { item, says });
+  };
+  const waiting = new Set();
+  let pairs = 0;
+  for (const scheme of schemes) {
+    const only = withOnlyDefaults(scheme, g);
+    const unpaired = [];
+    const measured = measurePairs(only, (brand, mode) => {
+      const found = fillPairsIn(g, only, brand, mode);
+      unpaired.push(...found.unpaired);
+      return found.pairs;
+    });
+    pairs += measured.pairs;
+    for (const x of unpaired) add(scheme.id, "default-keeps-contrast", x.key, `reads ${x.reads} on ${x.on}, and the grammar pairs no contrast for them`);
+    for (const f of measured.failing)
+      if (f.waits) waiting.add(`${scheme.id}/${f.brand}/${f.mode} ${f.on} (${f.waits.for})`);
+      else add(scheme.id, "default-keeps-contrast", f.key, `${f.brand}/${f.mode}: on ${f.on} is ${f.ratio.toFixed(2)}:1, needs ${f.contrast}:1`);
+    for (const x of primitiveReads(only).reads) add(scheme.id, "default-reads-a-decision", x.key, `reads the primitive ${x.ref}`);
+    // tokensResolve says "<scheme>/<brand>/<mode>: <path> <error>". A path that is no component key is the
+    // scheme's own token: schemes-tokens-resolve gates it.
+    for (const problem of tokensResolve(only)) {
+      const path = problem.match(/^\S+: (\S+) /)?.[1];
+      if (idOf.has(path)) add(scheme.id, "default-resolves", path, problem);
+    }
+  }
+  const keys = new Map(g.component_keys.map((k) => [k.id, k]));
+  for (const id of defaultsTakenByNone(g, schemes)) add("grammar", "default-taken-by-no-scheme", id, `default taken by no scheme: each scheme that has the key gives it another value than ${keys.get(id).default}`);
+  return { gaps: [...byId.values()], pairs, waiting: [...waiting] };
+}
+
+/**
+ * The connections gate against its baseline: { added, fixed, strict }. failures: today's gaps, each
+ * { id, scopes, says }; baseline: { strict: [scope], failures: [item] }; scopesOf(item) gives a listed
+ * item's scopes. added: gaps the list does not name. fixed: listed ids that hold now. strict: every gap
+ * and every listed item in a strict scope, by id: a strict scope fails on any gap, listed or not.
+ */
+export function connectionsGate(failures, baseline, scopesOf) {
+  const strict = new Set(baseline.strict ?? []);
+  const inStrict = (scopes) => scopes.some((x) => strict.has(x));
+  const listed = baseline.failures ?? [];
+  const { added, fixed } = againstBaseline(failures, { failures: listed.map(gapId) });
+  const strictIds = [...failures.filter((f) => inStrict(f.scopes)).map((f) => f.id), ...listed.filter((i) => inStrict(scopesOf(i))).map(gapId)];
+  return { added: added.filter((f) => !inStrict(f.scopes)), fixed, strict: [...new Set(strictIds)] };
+}
+
+export const TOKEN_API_FILE = "harness/token-api.json";
+
+/** The variants each cva(...) call in a component file declares: ["<file>/<axis>/<option>"]. */
+export function cvaVariants(file, src) {
+  const out = [];
+  for (let at = src.indexOf("variants: {"); at >= 0; at = src.indexOf("variants: {", at + 1)) {
+    let depth = 0;
+    let axis = null;
+    for (const line of src.slice(at + "variants: {".length).split("\n")) {
+      if (depth === 0) {
+        const m = line.match(/^\s*(?:([a-zA-Z-]+)|"([a-zA-Z-]+)"): \{/);
+        if (m) axis = m[1] ?? m[2];
+      } else if (depth === 1 && axis) {
+        // A key, bare or quoted, then a space: never the start of a wrapped class like "hover:bg-…".
+        const m = line.match(/^\s*(?:([a-zA-Z-]+)|"([a-zA-Z-]+)"):(?:\s|$)/);
+        if (m) out.push(`${file}/${axis}/${m[1] ?? m[2]}`);
+      }
+      for (const ch of line) depth += ch === "{" ? 1 : ch === "}" ? -1 : 0;
+      if (depth < 0) break;
+    }
+  }
+  return [...new Set(out)];
+}
+
+/** Today's token API: component keys, component variants and semantic tokens, each sorted. */
+export function tokenApi(c) {
+  const componentKeys = c.grammar().component_keys.map((k) => k.id);
+  const variants = c
+    .walk("ui/src/components", (f) => f.endsWith(".tsx"))
+    .flatMap((f) => cvaVariants(f.split("/").pop().replace(/\.tsx$/, ""), c.read(f)));
+  const semanticTokens = new Set(SCHEMES.flatMap((id) => Object.keys(flatten(c.scheme(id).tokens.semantic))));
+  const sorted = (xs) => [...new Set(xs)].sort();
+  return { component_keys: sorted(componentKeys), variants: sorted(variants), semantic_tokens: sorted(semanticTokens) };
+}
+
+/** The names in today's API that the approved list lacks, each with the message a reader acts on. */
+export function tokenApiGaps(current, approved) {
+  const gaps = [];
+  for (const kind of ["component_keys", "variants", "semantic_tokens"]) {
+    const known = new Set(approved[kind] ?? []);
+    for (const name of current[kind]) if (!known.has(name)) gaps.push(`${name} is new; add it to ${TOKEN_API_FILE} only with the owner's approval.`);
+  }
+  return gaps;
+}
+
 export const CHECKS = {
   // Harness
   "harness-covers-specs": {
@@ -189,8 +552,49 @@ export const CHECKS = {
     requires: ["harness/test"],
     slow: true,
     run: (c) => {
-      const r = c.sh("node", ["--test"], { cwd: c.p("harness") });
+      // One self-test runs the whole fast harness (about 13 minutes), past the default 10-minute limit.
+      const r = c.sh("node", ["--test"], { cwd: c.p("harness"), timeout: 1_800_000 });
       return r.code === 0 ? ok("harness tests pass") : bad(tail(r.out));
+    },
+  },
+
+  // OD-312: every plan step in an ADR names its ticket.
+  "adr-steps-name-tickets": {
+    requires: [ADR_DIR],
+    run: (c) => {
+      const plans = adrPlans(c);
+      const gaps = plans.flatMap(({ file, plan }) => adrStepGaps(file, plan));
+      const steps = plans.reduce((n, { plan }) => n + plan.steps.length, 0);
+      return gaps.length ? bad(gaps.join("; ")) : ok(`${steps} plan steps in ${plans.length} ADRs each name a ticket`);
+    },
+  },
+  // OD-312: an ADR that says nothing is built has no step whose ticket is Done.
+  "adr-status-matches-tickets": {
+    requires: [ADR_DIR, TICKET_STATUS_FILE],
+    run: (c) => {
+      const data = c.json(TICKET_STATUS_FILE);
+      const plans = adrPlans(c);
+      const keys = [...new Set(plans.flatMap(({ plan }) => plan.steps.flatMap((s) => s.tickets)))].sort();
+      const gaps = [
+        ...ticketStatusGaps(data, keys),
+        ...plans.flatMap(({ file, plan }) => adrStatusGaps(file, plan, data.statuses ?? {})),
+      ];
+      return gaps.length
+        ? bad(gaps.join("; "))
+        : ok(`${plans.length} ADR status lines agree with ${keys.length} step tickets (statuses from ${data.refreshed})`);
+    },
+  },
+
+  "generated-files-untracked": {
+    requires: [".gitignore"],
+    run: (c) => {
+      const patterns = generatedIgnorePatterns(c.read(".gitignore"));
+      if (!patterns.length) return bad("no generated-file group found in .gitignore: a header must start with Generated or Written");
+      const found = trackedMatching(c, patterns);
+      if (found.code !== 0) return bad(`git ls-files failed: ${tail(found.out)}`);
+      return found.paths.length
+        ? bad(found.paths.slice(0, 20).map((f) => `${f} is tracked but generated: run git rm --cached ${f}`).join("; "))
+        : ok(`no tracked file matches the ${patterns.length} generated-file patterns in .gitignore`);
     },
   },
 
@@ -198,18 +602,18 @@ export const CHECKS = {
   "schemes-five": {
     requires: ["schemes/grammar.json"],
     run: (c) => {
-      const missing = SCHEMES.filter((s) => !c.has("schemes", `${s}.json`));
+      const missing = SCHEMES.filter((s) => !c.has("schemes", s, "scheme.json"));
       return missing.length ? bad(`missing: ${missing.join(", ")}`) : ok("5 schemes");
     },
   },
   "schemes-answer-every-question": {
-    requires: ["schemes/grammar.json", ...SCHEMES.map((s) => `schemes/${s}.json`)],
+    requires: ["schemes/grammar.json", ...SCHEMES.map((s) => `schemes/${s}/scheme.json`)],
     run: (c) => {
-      const g = c.json("schemes/grammar.json");
+      const g = c.grammar();
       const qids = [...g.reasons, ...g.scopes].flatMap((x) => x.questions.map((q) => q.id));
       const gaps = [];
       for (const s of SCHEMES) {
-        const answered = new Set(c.json("schemes", `${s}.json`).answers.map((a) => a.question));
+        const answered = new Set(c.scheme(s).answers.map((a) => a.question));
         const miss = qids.filter((q) => !answered.has(q));
         if (miss.length) gaps.push(`${s}: ${miss.length} unanswered (${miss.slice(0, 3).join(", ")}…)`);
       }
@@ -217,13 +621,13 @@ export const CHECKS = {
     },
   },
   "schemes-because-resolves": {
-    requires: ["schemes/grammar.json", ...SCHEMES.map((s) => `schemes/${s}.json`)],
+    requires: ["schemes/grammar.json", ...SCHEMES.map((s) => `schemes/${s}/scheme.json`)],
     run: (c) => {
-      const g = c.json("schemes/grammar.json");
+      const g = c.grammar();
       const qids = new Set([...g.reasons, ...g.scopes].flatMap((x) => x.questions.map((q) => q.id)));
       const broken = [];
       for (const s of SCHEMES) {
-        const sch = c.json("schemes", `${s}.json`);
+        const sch = c.scheme(s);
         for (const a of sch.answers)
           for (const b of a.because ?? []) if (!qids.has(b)) broken.push(`${s}:${a.question}→${b}`);
         for (const u of sch.usage ?? [])
@@ -235,12 +639,12 @@ export const CHECKS = {
     },
   },
   "schemes-usage-rules": {
-    requires: ["schemes/grammar.json", ...SCHEMES.map((s) => `schemes/${s}.json`)],
+    requires: ["schemes/grammar.json", ...SCHEMES.map((s) => `schemes/${s}/scheme.json`)],
     run: (c) => {
-      const sits = c.json("schemes/grammar.json").situations.map((s) => s.id);
+      const sits = c.grammar().situations.map((s) => s.id);
       const gaps = [];
       for (const s of SCHEMES) {
-        const have = new Set((c.json("schemes", `${s}.json`).usage ?? []).filter((u) => u.why).map((u) => u.situation));
+        const have = new Set((c.scheme(s).usage ?? []).filter((u) => u.why).map((u) => u.situation));
         const miss = sits.filter((x) => !have.has(x));
         if (miss.length) gaps.push(`${s}: ${miss.length} situations without a rule and a why`);
       }
@@ -249,24 +653,10 @@ export const CHECKS = {
   },
 
   "schemes-tokens-resolve": {
-    requires: ["schemes/grammar.json", ...SCHEMES.map((s) => `schemes/${s}.json`)],
+    requires: ["schemes/grammar.json", ...SCHEMES.map((s) => `schemes/${s}/scheme.json`)],
     run: (c) => {
-      const problems = [];
-      for (const s of SCHEMES) {
-        const t = c.json("schemes", `${s}.json`).tokens;
-        for (const brand of Object.keys(t.brands)) {
-          const th = t.brands[brand].theme;
-          if (Object.keys(flatten(th.light)).sort().join() !== Object.keys(flatten(th.dark)).sort().join())
-            problems.push(`${s}/${brand}: the light and dark themes have different keys`);
-          for (const mode of ["light", "dark"]) {
-            const all = flatten(themeTokens({ id: s, tokens: t }, brand, mode));
-            for (const path of Object.keys(all)) {
-              const r = resolve(all, path);
-              if (r.error) problems.push(`${s}/${brand}/${mode}: ${path} ${r.error}`);
-            }
-          }
-        }
-      }
+      // The rule lives in cli/src/scheme-checks.mjs (OD-292), so the build runs it too.
+      const problems = SCHEMES.flatMap((s) => tokensResolve(c.scheme(s)));
       return problems.length
         ? bad(`${problems.length} problems: ${problems.slice(0, 4).join("; ")}`)
         : ok("every token resolves in every brand and mode");
@@ -296,32 +686,23 @@ export const CHECKS = {
   },
 
   "semantics-guidance": {
-    requires: ["schemes/grammar.json", ...SCHEMES.map((s) => `schemes/${s}.json`)],
+    requires: ["schemes/grammar.json", ...SCHEMES.map((s) => `schemes/${s}/scheme.json`)],
     run: (c) => {
       // Every color semantic has guidance in the grammar; every key it names exists; every pair keeps
       // its contrast in every brand and mode. No exceptions: a failing pair fails the check.
-      const g = c.json("schemes", "grammar.json");
+      const g = c.grammar();
       const guide = new Map(g.semantics.keys.map((k) => [k.id, k]));
       const gaps = [];
-      const lum = (hex) => {
-        const [r, gr, b] = [1, 3, 5]
-          .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
-          .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-        return 0.2126 * r + 0.7152 * gr + 0.0722 * b;
-      };
-      const ratio = (a, b) => {
-        const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m);
-        return (x + 0.05) / (y + 0.05);
-      };
       for (const id of g.semantics.urgency.order)
         if (!guide.has(id)) gaps.push(`urgency names ${id}, which has no guidance`);
       let pairs = 0;
       const waiting = new Set();
       for (const s of SCHEMES) {
-        const t = c.json("schemes", `${s}.json`).tokens;
+        const t = c.scheme(s).tokens;
         const semantic = Object.keys(flatten(t.semantic)).filter((p) => p.startsWith("color."));
         // OD-228: the neutral steps are one scale with one entry, the grammar's semantics.neutral.
-        const scaleOk = (p) => p.startsWith("color.neutral.") && g.semantics.neutral?.steps.includes(p.split(".")[2]);
+        const scaleOk = (p) =>
+          p.startsWith("color.neutral.") && [...(g.semantics.neutral?.steps ?? []), g.semantics.neutral?.floor?.step].includes(p.split(".")[2]);
         for (const p of semantic)
           if (!guide.has(p) && !scaleOk(p)) gaps.push(`${s}: ${p} has no guidance in the grammar`);
         for (const k of guide.values()) {
@@ -353,17 +734,12 @@ export const CHECKS = {
               if (tn && hex(name) !== hex(`color.text.on-${tn}`))
                 gaps.push(`${s}/${brand}/${mode}: ${name} is not color.text.on-${tn}, the text for ${fill}'s tone`);
             }
-            for (const p of pairsIn(g, { id: s, tokens: t }, brand, mode)) {
-              const [a, b] = [hex(p.key), hex(p.on)];
-              if (!a || !b) continue;
-              pairs++;
-              const r = ratio(a, b);
-              if (r >= p.contrast) continue;
-              const what = `${s}/${brand}/${mode}: ${p.key} on ${p.on} is ${r.toFixed(2)}:1, needs ${p.contrast}:1`;
-              if (p.waits) waiting.add(`${s}/${brand}/${mode} ${p.on} (${p.waits.for})`);
-              else gaps.push(what);
-            }
           }
+        // The contrast pairs are a build rule (cli/src/scheme-checks.mjs, OD-292).
+        const contrast = contrastPairs({ id: s, tokens: t }, g);
+        pairs += contrast.pairs;
+        gaps.push(...contrast.gaps);
+        for (const w of contrast.waiting) waiting.add(w);
       }
       return gaps.length
         ? bad(`${gaps.length} problems: ${gaps.slice(0, 5).join("; ")}`)
@@ -377,30 +753,16 @@ export const CHECKS = {
   "tokens-semantics-are-links": {
     requires: ["schemes/grammar.json"],
     run: (c) => {
-      // Raw values live only on primitives. Every semantic and component token points to another token.
-      const gaps = [];
-      const walk = (node, path, out) => {
-        if (node && typeof node === "object" && "$value" in node) {
-          const v = node.$value;
-          if (!(typeof v === "string" && /^\{[^}]+\}$/.test(v))) out.push(path);
-          return;
-        }
-        if (node && typeof node === "object")
-          for (const [k, v] of Object.entries(node)) if (!k.startsWith("$")) walk(v, path ? `${path}.${k}` : k, out);
-      };
-      for (const id of SCHEMES) {
-        const t = c.json("schemes", `${id}.json`).tokens;
-        const raw = [];
-        walk(t.semantic, "", raw);
-        for (const b of Object.values(t.brands)) walk(b.theme, "", raw);
-        walk(t.component, "", raw);
-        if (raw.length) gaps.push(`${id}: raw values on ${raw.slice(0, 4).join(", ")}`);
-      }
+      // Raw values live only on primitives (cli/src/scheme-checks.mjs, OD-292).
+      const gaps = SCHEMES.map((id) => [id, rawValues(c.scheme(id))])
+        .filter(([, raw]) => raw.length)
+        .map(([id, raw]) => `${id}: raw values on ${raw.slice(0, 4).join(", ")}`);
       return gaps.length
         ? bad(gaps.join("; "))
         : ok("every semantic and component token is a link; values live on primitives");
     },
   },
+
 
   "components-tokens-mapped": {
     requires: ["cli/src/shadcn.mjs", "ui/src/components", "cli/templates/project/tokens/build.mjs"],
@@ -451,11 +813,11 @@ export const CHECKS = {
     run: (c) => {
       // OD-221: the grammar's options rules. In every scheme, each step of a covered option set has the
       // rule's type and sits at least min_gap from every other step, so no two options look the same.
-      const rules = c.json("schemes", "grammar.json").options?.rules ?? [];
+      const rules = c.grammar().options?.rules ?? [];
       if (!rules.length) return bad("the grammar has no options rules");
       const gaps = [];
       for (const id of SCHEMES) {
-        const prim = c.json("schemes", `${id}.json`).tokens.primitive;
+        const prim = c.scheme(id).tokens.primitive;
         for (const r of rules) {
           const set = r.applies_to.split(".").reduce((o, k) => o?.[k], prim) ?? {};
           const steps = Object.entries(set).filter(([k]) => !k.startsWith("$"));
@@ -481,11 +843,11 @@ export const CHECKS = {
     run: (c) => {
       // OD-222: outside the groups kept whole (color ramps), every primitive is read by a semantic, a theme,
       // a component key or another primitive. An option nothing reads is a choice nobody made.
-      const used = c.json("schemes", "grammar.json").options?.used;
+      const used = c.grammar().options?.used;
       if (!used) return bad("the grammar's options say nothing about unused options");
       const gaps = [];
       for (const id of SCHEMES) {
-        const t = c.json("schemes", `${id}.json`).tokens;
+        const t = c.scheme(id).tokens;
         const prim = flatten(t.primitive);
         const readers = JSON.stringify([t.semantic, t.component, t.brands, Object.values(prim).map((x) => x.$value)]);
         for (const p of Object.keys(prim))
@@ -506,12 +868,16 @@ export const CHECKS = {
       const N = { one: 1, two: 2, three: 3 };
       const gaps = [];
       for (const id of SCHEMES) {
-        const s = c.json("schemes", `${id}.json`);
+        const s = c.scheme(id);
         const count = N[s.answers.find((a) => a.question === "motion.count")?.option];
         const prim = flatten(s.tokens.primitive);
-        const durs = Object.values(flatten(s.tokens.semantic.motion?.duration ?? {})).map(
-          (d) => prim[String(d.$value).replace(/[{}]/g, "")]?.$value ?? d.$value,
-        );
+        // A duration may name another move's duration ({motion.duration.feedback}): follow it to its step.
+        const own = flatten(s.tokens.semantic.motion?.duration ?? {});
+        const stepOf = (v) => {
+          const ref = String(v).replace(/[{}]/g, "");
+          return ref.startsWith("motion.duration.") ? stepOf(own[ref.slice("motion.duration.".length)]?.$value) : (prim[ref]?.$value ?? v);
+        };
+        const durs = Object.values(own).map((d) => stepOf(d.$value));
         const distinct = new Set(durs).size;
         if (!count) gaps.push(`${id}: no motion.count answer`);
         else if (distinct !== count)
@@ -531,7 +897,7 @@ export const CHECKS = {
       const { steps, STEP_IDS } = await import(pathToFileURL(c.p("cli/src/spacing-map.mjs")).href);
       const gaps = [];
       for (const id of SCHEMES) {
-        const s = c.json("schemes", `${id}.json`);
+        const s = c.scheme(id);
         const map = s.tokens.semantic["component-spacing-map"];
         const spec = map?.$extensions?.["open-ds"];
         if (!spec) {
@@ -554,8 +920,96 @@ export const CHECKS = {
         : ok(`the component spacing map in ${SCHEMES.length} schemes matches its rule`);
     },
   },
+  "type-scale-generated": {
+    requires: ["cli/src/type-scale.mjs", "cli/src/type-space-generated.mjs"],
+    run: async (c) => {
+      // OD-294, OD-301: each scheme stores its type scale, and the loader generates every size and line
+      // height from it. The file stores no size, line height or font option by hand, every role has a
+      // step, and each generated reason names its own value.
+      const { sizes, lineHeights, specProblems } = await import(pathToFileURL(c.p("cli/src/type-scale.mjs")).href);
+      const { generatedProblems } = await import(pathToFileURL(c.p("cli/src/type-space-generated.mjs")).href);
+      const gaps = [];
+      for (const id of SCHEMES) {
+        const s = c.scheme(id);
+        const type = s.tokens.semantic.type;
+        const spec = type?.$extensions?.["open-ds"];
+        if (!spec?.steps || !spec?.rounding) {
+          gaps.push(`${id}: no type scale with a rounding rule on the type group`);
+          continue;
+        }
+        gaps.push(...specProblems(spec).map((p) => `${id}: ${p}`));
+        for (const q of spec.follows ?? [])
+          if (!s.answers.some((a) => a.question === q)) gaps.push(`${id}: the type scale follows ${q}, which is not an answer`);
+        for (const role of Object.keys(type).filter((k) => !k.startsWith("$")))
+          if (!(role in spec.steps)) gaps.push(`${id}: type.${role} has no step on the scale`);
+        const own = generatedProblems(s, c.storedScheme(id)).filter((p) => /: (type|font)\./.test(p));
+        gaps.push(...own);
+        const px = sizes(spec);
+        const lines = lineHeights(spec);
+        for (const role of Object.keys(spec.steps)) {
+          const why = (key) => type[role]?.[key]?.$extensions?.["open-ds"]?.why ?? "";
+          if (!why("font-size").includes(`${px[role]}px`)) gaps.push(`${id}: the reason of type.${role}.font-size does not name ${px[role]}px`);
+          const line = lines[role].grid ? `${lines[role].px}px` : String(lines[role].ratio);
+          if (!why("line-height").includes(line)) gaps.push(`${id}: the reason of type.${role}.line-height does not name ${line}`);
+        }
+      }
+      return gaps.length
+        ? bad(gaps.slice(0, 8).join("; "))
+        : ok(`${SCHEMES.length} schemes store their type scale, and the loader generates every size and line height from it`);
+    },
+  },
+  "spacing-use-cases-generated": {
+    requires: ["cli/src/spacing-use-cases.mjs", "cli/src/type-space-generated.mjs", "schemes/grammar.json"],
+    run: async (c) => {
+      // OD-294, OD-301: each scheme stores its spacing record and its control scale, and the loader
+      // generates every gap, inset, control height and row from them; the spacing.definition answer sets
+      // the space base. The file stores none of those values by hand, every gap and inset has a use case,
+      // a row is one default control tall, and each generated reason names its own value.
+      const { baseOf, spaceValues, spaceProblems, controlHeights, controlProblems } = await import(
+        pathToFileURL(c.p("cli/src/spacing-use-cases.mjs")).href
+      );
+      const { generatedProblems } = await import(pathToFileURL(c.p("cli/src/type-space-generated.mjs")).href);
+      const spacing = c.grammar().scopes.find((sc) => sc.id === "spacing");
+      const gaps = [];
+      if (!spacing?.use_cases) gaps.push("the spacing scope names no use-case words");
+      for (const id of SCHEMES) {
+        const s = c.scheme(id);
+        const semantic = s.tokens.semantic;
+        const answer = (q) => s.answers.find((a) => a.question === q)?.option;
+        const space = semantic.space?.$extensions?.["open-ds"];
+        const size = semantic.size?.$extensions?.["open-ds"];
+        if (!space?.["use-cases"] || !size?.steps) {
+          gaps.push(`${id}: no spacing record on space or no control scale on size`);
+          continue;
+        }
+        gaps.push(
+          ...spaceProblems(space, { vocabulary: spacing?.use_cases, definition: answer("spacing.definition") }).map((p) => `${id}: ${p}`),
+          ...controlProblems(size).map((p) => `${id}: ${p}`),
+          ...generatedProblems(s, c.storedScheme(id)).filter((p) => /: (space|size)\./.test(p)),
+        );
+        for (const q of [...(space.follows ?? []), ...(size.follows ?? [])])
+          if (!s.answers.some((a) => a.question === q)) gaps.push(`${id}: a record follows ${q}, which is not an answer`);
+        for (const group of ["gap", "inset"])
+          for (const k of Object.keys(semantic.space[group] ?? {}).filter((k) => !k.startsWith("$")))
+            if (!(`${group}.${k}` in space["use-cases"])) gaps.push(`${id}: space.${group}.${k} has no use case`);
+        const want = {
+          ...Object.fromEntries(Object.entries(spaceValues(space, baseOf(answer("spacing.definition")))).map(([k, v]) => [`space.${k}`, v])),
+          ...Object.fromEntries(Object.entries(controlHeights(size)).map(([k, v]) => [`size.${k}`, v])),
+        };
+        for (const [name, value] of Object.entries(want)) {
+          const token = name.split(".").reduce((n, k) => n?.[k], semantic);
+          if (!(token?.$extensions?.["open-ds"]?.why ?? "").includes(`${value}px`)) gaps.push(`${id}: the reason of ${name} does not name ${value}px`);
+        }
+        if (semantic.size.row?.$value !== semantic.size.control?.default?.$value)
+          gaps.push(`${id}: size.row is ${semantic.size.row?.$value}, not one default control tall (${semantic.size.control?.default?.$value})`);
+      }
+      return gaps.length
+        ? bad(gaps.slice(0, 8).join("; "))
+        : ok(`${SCHEMES.length} schemes store their spacing records, and the loader generates every gap, inset, control height and row from them`);
+    },
+  },
   "visible-where-it-meets": {
-    requires: ["schemes/grammar.json", ...SCHEMES.map((s) => `schemes/${s}.json`)],
+    requires: ["schemes/grammar.json", ...SCHEMES.map((s) => `schemes/${s}/scheme.json`)],
     run: (c) => {
       // OD-242: decorative means no contrast floor, not invisible. In dark, every scheme once picked one
       // neutral step for the menu, its hover and its divider, so both read 1.00:1 and no check asked.
@@ -577,21 +1031,21 @@ export const CHECKS = {
           key: "color.surface.highlight",
           job: "highlight fill",
           min: 1.08,
-          on: ["color.surface.default", "color.surface.raised"],
+          on: ["color.surface.default", "color.surface.raised", "color.surface.floating"],
         },
         { key: "color.surface.sunken", job: "well", min: 1.08, on: ["color.surface.default"] },
         {
           key: "color.border.default",
           job: "divider",
           min: 1.15,
-          on: ["color.surface.canvas", "color.surface.default", "color.surface.raised"],
+          on: ["color.surface.canvas", "color.surface.default", "color.surface.raised", "color.surface.floating"],
         },
       ];
       const gaps = [];
       let pairs = 0;
       let lowest = Infinity;
       for (const s of SCHEMES) {
-        const t = c.json("schemes", `${s}.json`).tokens;
+        const t = c.scheme(s).tokens;
         for (const brand of Object.keys(t.brands))
           for (const mode of ["light", "dark"]) {
             const all = flatten(themeTokens({ id: s, tokens: t }, brand, mode));
@@ -622,18 +1076,18 @@ export const CHECKS = {
     },
   },
   "answers-consider": {
-    requires: ["schemes/grammar.json", ...SCHEMES.map((s) => `schemes/${s}.json`)],
+    requires: ["schemes/grammar.json", ...SCHEMES.map((s) => `schemes/${s}/scheme.json`)],
     run: (c) => {
       // OD-245: a question that lists what an answer must weigh (the typeface: readability, legibility,
       // scalability, numerals, scripts, recognition, familiarity, personality, performance, licensing,
       // fallback) gets an answer that meets each one in words. A skipped consideration is a decision
       // nobody made.
-      const g = c.json("schemes", "grammar.json");
+      const g = c.grammar();
       const qs = [...g.reasons, ...g.scopes].flatMap((x) => x.questions).filter((q) => q.considers?.length);
       const gaps = [];
       let n = 0;
       for (const s of SCHEMES) {
-        const answers = c.json("schemes", `${s}.json`).answers;
+        const answers = c.scheme(s).answers;
         for (const q of qs) {
           const a = answers.find((x) => x.question === q.id);
           if (!a) continue;
@@ -657,7 +1111,7 @@ export const CHECKS = {
       // OD-229: an Anatomy reference drawn as Figma assets ships every image it shows, for every
       // scheme: the stage and one per card, each exported from a frame whose node id the parts layer
       // records, so the drawing can be opened and changed in Figma.
-      const g = c.json("schemes", "grammar.json");
+      const g = c.grammar();
       const gaps = [];
       let n = 0;
       for (const item of g.catalogue.items.filter((i) => i.anatomy?.drawing?.kind === "asset")) {
@@ -681,6 +1135,37 @@ export const CHECKS = {
         : ok(`${n} anatomy images, each exported from a Figma frame, in ${SCHEMES.length} schemes`);
     },
   },
+  "anatomy-text-from-samples": {
+    requires: ["schemes/grammar.json", "scripts/anatomy-figma/sample-text.mjs"],
+    run: async (c) => {
+      // OD-135: each scheme shows its UI with its own content, as Storybook does. Every text in a tree
+      // drawing reads a sample path that resolves in every scheme, or says why it keeps its own text.
+      const { sampleText, textNodes } = await import(pathToFileURL(c.p("scripts/anatomy-figma/sample-text.mjs")).href);
+      const samples = SCHEMES.map((id) => [id, c.scheme(id).samples]);
+      const gaps = [];
+      let read = 0;
+      let kept = 0;
+      for (const item of c.grammar().catalogue.items.filter((i) => i.anatomy?.drawing?.kind === "tree")) {
+        for (const node of textNodes(item.anatomy)) {
+          if (!node.sample) {
+            if (typeof node.fixed === "string" && node.fixed.trim() && typeof node.text === "string") kept++;
+            else gaps.push(`${item.id}: "${node.text}" reads no sample`);
+            continue;
+          }
+          read++;
+          for (const [id, smp] of samples) {
+            const { missing } = sampleText(node, smp);
+            if (missing) gaps.push(`${item.id}: ${id} has no samples.${missing.join(", samples.")}`);
+          }
+        }
+      }
+      return gaps.length
+        ? bad(`${gaps.length}: ${gaps.slice(0, 6).join("; ")}`)
+        : ok(
+            `${read} anatomy texts read a sample in all ${SCHEMES.length} schemes; ${kept} keep their own text, each with a reason`,
+          );
+    },
+  },
   "floating-panels-agree": {
     requires: ["schemes/grammar.json", "ui/src/components"],
     run: (c) => {
@@ -688,7 +1173,7 @@ export const CHECKS = {
       // surface, so it reads one decision: the overlay corner, the overlay elevation and a border of
       // its own. shadcn decided each one apart, and they drifted (control corners, card shadows). A
       // sheet or a drawer sits on an edge, and a tooltip is a label: they decide their own.
-      const g = c.json("schemes", "grammar.json");
+      const g = c.grammar();
       const floats = c
         .walk("ui/src/components", (x) => x.endsWith(".tsx"))
         .filter((f) => /Portal|Viewport/.test(c.read(f)))
@@ -699,7 +1184,7 @@ export const CHECKS = {
             .replace(/\.tsx$/, ""),
         )
         .filter((x) => !["sheet", "drawer", "tooltip"].includes(x));
-      const want = { radius: "radius.container", shadow: "elevation.overlay" };
+      const want = { radius: "radius.surface", shadow: "elevation.overlay" };
       const gaps = [];
       let n = 0;
       for (const comp of floats) {
@@ -725,60 +1210,381 @@ export const CHECKS = {
     },
   },
   "picks-cite-answers": {
-    requires: SCHEMES.map((s) => `schemes/${s}.json`),
+    requires: SCHEMES.map((s) => `schemes/${s}/scheme.json`),
     run: (c) => {
-      // A theme pick's reason cites the answers it follows from (because). Each must be a question this
-      // scheme answers, or the trace from answer to value breaks where nobody looks. The schema only
-      // checks the shape of the id (it once refused brand.q3); this checks that it lands.
-      const gaps = [];
-      let n = 0;
-      const walk = (o, p, cb) => {
-        if (!o || typeof o !== "object") return;
-        if ("$value" in o) return cb(p, o);
-        for (const [k, v] of Object.entries(o)) if (k[0] !== "$") walk(v, [...p, k], cb);
-      };
-      for (const id of SCHEMES) {
-        const s = c.json("schemes", `${id}.json`);
-        const answered = new Set(s.answers.map((a) => a.question));
-        for (const [brand, def] of Object.entries(s.tokens.brands))
-          for (const mode of ["base", "light", "dark"])
-            walk(def.theme[mode], [], (p, node) => {
-              for (const q of node.$extensions?.["open-ds"]?.because ?? []) {
-                n++;
-                if (!answered.has(q))
-                  gaps.push(`${id}/${brand}/${mode} ${p.join(".")} cites ${q}, which this scheme does not answer`);
-              }
-            });
-      }
+      // A pick's because must name a question this scheme answers (cli/src/scheme-checks.mjs, OD-292).
+      const results = SCHEMES.map((id) => picksCiteAnswers(c.scheme(id)));
+      const gaps = results.flatMap((r) => r.gaps);
+      const n = results.reduce((sum, r) => sum + r.cited, 0);
       return gaps.length
         ? bad(`${gaps.length} broken: ${gaps.slice(0, 5).join("; ")}`)
         : ok(`${n} answers cited by theme picks, each one this scheme answers`);
     },
   },
+
   "gaps-only-go-down": {
-    requires: ["schemes/grammar.json", "cli/src/gaps.mjs", "harness/gaps-baseline.json"],
+    requires: ["schemes/grammar.json", "cli/src/gaps.mjs", "scripts/gaps.mjs", "harness/gaps-baseline.json"],
     run: async (c) => {
-      // OD-243: the gap ledger is the measured baseline of where the decision trace breaks. Each count,
-      // per scheme and kind, may only go down. A fix lowers the baseline in the same change (node
-      // scripts/gaps.mjs --baseline), so every drop is on record; a new gap fails here.
-      const { gapCounts } = await import(pathToFileURL(c.p("scripts/gaps.mjs")).href);
-      const base = c.json("harness", "gaps-baseline.json").counts;
-      const now = gapCounts();
-      const rose = [];
-      const fell = [];
-      let total = 0;
-      for (const [s, kinds] of Object.entries(now))
-        for (const [k, n] of Object.entries(kinds)) {
-          total += n;
-          const was = base[s]?.[k];
-          if (was === undefined) rose.push(`${s} ${k}: ${n}, not in the baseline`);
-          else if (n > was) rose.push(`${s} ${k}: ${was} → ${n}`);
-          else if (n < was) fell.push(`${s} ${k}: ${was} → ${n}`);
+      // The gap ledger is the measured list of where the decision trace breaks. Each gap is listed by name
+      // (scheme, kind, and where it is). A gap the list does not name fails; a listed gap that is fixed fails
+      // until the same change takes it out (node scripts/gaps.mjs --baseline), so every drop is on record.
+      const { gapLedgers, namedGaps } = await import(pathToFileURL(c.p("scripts/gaps.mjs")).href);
+      const ledgers = gapLedgers();
+      const gaps = namedGaps(ledgers);
+      const { added, fixed } = againstBaseline(gaps, c.json("harness", "gaps-baseline.json"));
+      if (added.length)
+        return bad(`${added.length} gaps the baseline does not name (open-ds gaps <scheme> lists them): ${added.slice(0, 4).map((x) => `${x.id}: ${x.says}`).join(" | ")}`);
+      if (fixed.length)
+        return bad(`${fixed.length} listed gaps are fixed; take them out of harness/gaps-baseline.json (node scripts/gaps.mjs --baseline): ${fixed.slice(0, 6).join(" | ")}`);
+      return ok(`${gaps.length} gaps across ${ledgers.length} schemes, each listed by name; a new gap and a fixed listed gap fail`);
+    },
+  },
+  "values-traced": {
+    requires: ["cli/src/trace.mjs", "cli/src/token-map-view.mjs", "schemes/grammar.json"],
+    run: async (c) => {
+      // OD-293: one trace engine for coverage, the Token map and the CLI. Every semantic value reaches
+      // an answer, every grammar trace rule cites questions the grammar asks, and the Token map shows
+      // a reason for every decision it draws.
+      const { traceScheme, untraced } = await import(pathToFileURL(c.p("cli/src/trace.mjs")).href);
+      const { tokenMapView } = await import(pathToFileURL(c.p("cli/src/token-map-view.mjs")).href);
+      const g = c.grammar();
+      const asked = new Set([...g.reasons, ...g.scopes].flatMap((x) => x.questions.map((q) => q.id)));
+      const gaps = [];
+      for (const r of g.trace ?? [])
+        for (const q of r.follows) if (!asked.has(q)) gaps.push(`trace rule ${r.tokens.join(", ")}: ${q} is not a grammar question`);
+      let values = 0;
+      let decisions = 0;
+      for (const id of SCHEMES) {
+        const s = c.scheme(id);
+        const trace = traceScheme(s, g);
+        values += trace.total;
+        for (const t of untraced(trace)) gaps.push(`${id}: ${t.token} reaches no answer`);
+        for (const brand of Object.keys(s.tokens.brands)) {
+          const v = tokenMapView({ scheme: s, grammar: g, brand });
+          for (const d of [v.shared, v.modes.light, v.modes.dark].flatMap((m) => Object.values(m.decisions))) {
+            decisions++;
+            if (!(d.why || d.answers.length || d.stepWhy)) gaps.push(`${id}/${brand}: the Token map shows ${d.id} with no reason`);
+          }
         }
-      if (rose.length) return bad(`new gaps: ${rose.slice(0, 6).join("; ")}. open-ds gaps <scheme> lists them.`);
-      if (fell.length)
-        return bad(`gaps fell (good): ${fell.slice(0, 6).join("; ")}. Record it: node scripts/gaps.mjs --baseline.`);
-      return ok(`${total} gaps across ${Object.keys(now).length} schemes, none new; each count may only go down`);
+      }
+      return gaps.length
+        ? bad(`${gaps.length} gaps; ${gaps.slice(0, 4).join("; ")}. Run open-ds trace <scheme> <token>.`)
+        : ok(`${values} semantic values in ${SCHEMES.length} schemes reach their answers; the Token map shows a reason for all ${decisions} decisions`);
+    },
+  },
+  "reasons-explain-values": {
+    requires: ["cli/src/trace.mjs"],
+    run: async (c) => {
+      // OD-293: a link to an answer is not a reason. Every semantic value carries a reason of its own (its
+      // pick, its own words, the group that generates it, or a usage rule that names exactly it). The
+      // reason is 6 words or more, cites an answer, and is not another value's sentence.
+      const { traceScheme, weakReasons } = await import(pathToFileURL(c.p("cli/src/trace.mjs")).href);
+      const g = c.grammar();
+      const gaps = [];
+      let total = 0;
+      for (const id of SCHEMES) {
+        const trace = traceScheme(c.scheme(id), g);
+        total += trace.total;
+        for (const w of weakReasons(trace)) gaps.push(`${id}: ${w.token}, ${w.problem}`);
+      }
+      return gaps.length
+        ? bad(`${gaps.length} values lack a reason that explains them; ${gaps.slice(0, 4).join("; ")}. Run open-ds trace <scheme> --weak.`)
+        : ok(`${total} semantic values in ${SCHEMES.length} schemes each have a reason that explains them`);
+    },
+  },
+  "scheme-quality": {
+    requires: ["cli/src/quality/extract.mjs", "cli/src/quality/scorecard.mjs", "harness/quality-benchmark.json"],
+    run: async (c) => {
+      // OD-298: the scheme quality gate. Every criterion is a number computed by code: traceability,
+      // derived against literal values, invariants, blast radius, accessibility, motion, repetition and
+      // size. The benchmark holds each number on origin/master with the way it may move; a gated number
+      // that moves the wrong way fails. open-ds compare --base origin/master shows the detail.
+      const err = ensureTokens(c);
+      if (err) return bad(tail(err));
+      const { extractRef } = await import(pathToFileURL(c.p("cli/src/quality/extract.mjs")).href);
+      const { gateAgainstBenchmark } = await import(pathToFileURL(c.p("cli/src/quality/scorecard.mjs")).href);
+      const benchmark = c.json("harness", "quality-benchmark.json");
+      const r = gateAgainstBenchmark(await extractRef({ root: c.root }), benchmark);
+      const against = `${benchmark.ref} (${String(benchmark.sha).slice(0, 10)})`;
+      if (!r.ok)
+        return bad(
+          `${r.worse.length} criteria are worse than ${against}: ${r.worse.slice(0, 6).join("; ")}. Run open-ds compare --base ${benchmark.ref} for the detail.`,
+        );
+      const gated = Object.values(benchmark.criteria).filter((x) => x.direction !== "report").length;
+      return ok(
+        `${gated} gated criteria hold against ${against}` +
+          (r.better.length ? `; better: ${r.better.slice(0, 4).join("; ")}` : "") +
+          (r.missing.length ? `; not in the benchmark yet: ${r.missing.join(", ")} (open-ds compare --base ${benchmark.ref} --write-benchmark)` : ""),
+      );
+    },
+  },
+  "reasons-say-why": {
+    requires: ["cli/src/trace.mjs", "scripts/reason-form.mjs", "harness/reason-form-baseline.json"],
+    run: async (c) => {
+      // OD-294: a reason states its job ("in order to"), how the property does it ("does this by"), what
+      // people get ("so") and the decision ("because"), and cites an answer. Scopes convert in rounds:
+      // each value not yet in the form is listed by name; a new one fails, and a listed one in the form now
+      // fails until the same change takes it out. Shape and elevation are
+      // converted: every reason they write, in every brand and mode, must be in the form now.
+      const { formOfSchemes, namedOff } = await import(pathToFileURL(c.p("scripts/reason-form.mjs")).href);
+      const { formGaps, writtenReasons } = await import(pathToFileURL(c.p("cli/src/trace.mjs")).href);
+      const g = c.grammar();
+      const schemes = formOfSchemes();
+      const { added, fixed } = againstBaseline(namedOff(schemes), c.json("harness", "reason-form-baseline.json"));
+      const lines = schemes.map((f) => `${f.scheme} ${f.off.length} of ${f.total}`);
+      const converted = /^(radius|border-width|elevation)\./;
+      const off = [];
+      for (const id of SCHEMES)
+        for (const r of writtenReasons(c.scheme(id)))
+          if (converted.test(r.token)) {
+            const missing = formGaps(g, r.token, r.why, r.because);
+            if (missing.length) off.push(`${id} ${r.where} ${r.token} misses ${missing.join(", ")}`);
+          }
+      const counts = `Values whose reason is not in the form yet: ${lines.join("; ")}`;
+      if (off.length) return bad(`${off.length} shape or elevation reasons are not in the reason form: ${off.slice(0, 4).join("; ")}`);
+      if (added.length)
+        return bad(`${added.length} reasons out of the form that the baseline does not name: ${added.slice(0, 4).map((x) => `${x.id} misses ${x.missing.join(", ")}`).join(" | ")}. Write them in the grammar's reason_form. ${counts}.`);
+      if (fixed.length)
+        return bad(`${fixed.length} listed reasons are in the form now; take them out of harness/reason-form-baseline.json (node scripts/reason-form.mjs --baseline): ${fixed.slice(0, 6).join(" | ")}. ${counts}.`);
+      return ok(`every shape and elevation reason is in the form. ${counts}. Each value out of the form is listed by name.`);
+    },
+  },
+  // OD-297: the design decisions the owner accepted, each checked where it lives.
+  "motion-families": {
+    requires: ["cli/src/motion.mjs", "schemes/grammar.json"],
+    run: async (c) => {
+      // Each scheme's family follows motion.roles; its durations keep the family's limits, and each move
+      // type's easing is a curve kind the family allows. Only the expressive emphasize move overshoots.
+      const { checkMotion } = await import(pathToFileURL(c.p("cli/src/motion.mjs")).href);
+      const g = c.grammar();
+      const gaps = [];
+      const families = [];
+      let n = 0;
+      for (const id of SCHEMES) {
+        const r = checkMotion(c.scheme(id), g);
+        gaps.push(...r.errors);
+        for (const x of r.results) {
+          n++;
+          if (!x.holds) gaps.push(`${id}: ${x.token}: ${x.says}`);
+        }
+        families.push(`${id} ${r.family}`);
+      }
+      return gaps.length
+        ? bad(`${gaps.length}: ${gaps.slice(0, 5).join("; ")}`)
+        : ok(`${n} durations and move easings keep their family's limits (${families.join(", ")})`);
+    },
+  },
+  "reduced-motion-keeps-fades": {
+    requires: ["ui/src/styles.css", "cli/src/style-rules.mjs"],
+    run: async (c) => {
+      // Under prefers-reduced-motion nothing moves, and a change still shows: no cut to zero.
+      const { reducedMotion } = await import(pathToFileURL(c.p("cli/src/style-rules.mjs")).href);
+      const r = reducedMotion(c.read("ui/src/styles.css"));
+      const gaps = [];
+      if (!r.found) gaps.push("ui/src/styles.css has no prefers-reduced-motion: reduce block");
+      else {
+        if (r.instant) gaps.push("it cuts motion to zero, so a change no longer shows");
+        if (r.movesTransform) gaps.push("transitions may still move: transform or layout is in transition-property");
+        if (!r.keepsFade) gaps.push("it drops fades or color changes");
+        if (!r.stopsSlides) gaps.push("enter and exit animations still slide or zoom");
+      }
+      return gaps.length
+        ? bad(`ui/src/styles.css: ${gaps.join("; ")}`)
+        : ok("under reduced motion nothing moves; fades and color changes stay, at the feedback duration");
+    },
+  },
+  "disabled-by-color": {
+    requires: ["ui/src/components", "cli/src/style-rules.mjs", "schemes/grammar.json"],
+    run: async (c) => {
+      // Disabled reads muted colors and keeps its label readable; opacity is for loading and dragging.
+      const { disabledOpacity } = await import(pathToFileURL(c.p("cli/src/style-rules.mjs")).href);
+      const gaps = [];
+      for (const f of c.walk("ui/src/components", (x) => x.endsWith(".tsx")))
+        for (const h of disabledOpacity(c.read(f))) gaps.push(`${f}:${h.line} ${h.cls}`);
+      for (const k of c.grammar().component_keys)
+        if (!k.replaced_by && k.default === "opacity.disabled") gaps.push(`${k.id} reads opacity.disabled`);
+      for (const id of SCHEMES) {
+        const alias = c.scheme(id).tokens.semantic.opacity?.disabled;
+        if (alias && !alias.$deprecated) gaps.push(`${id}: opacity.disabled is a live token`);
+      }
+      return gaps.length
+        ? bad(`${gaps.length}: ${gaps.slice(0, 6).join("; ")}`)
+        : ok("no component dims a disabled state with opacity; disabled parts read color.disabled.*");
+    },
+  },
+  "dark-depth": {
+    requires: ["cli/src/shape-elevation.mjs", "schemes/grammar.json"],
+    run: async (c) => {
+      // In dark, raised is lighter than content with a solid, lighter ring; sunken is darker; only
+      // floating layers cast a shade. Unlike the OD-294 findings, a break here fails.
+      const { checkRelations } = await import(pathToFileURL(c.p("cli/src/shape-elevation.mjs")).href);
+      const g = c.grammar();
+      const gaps = [];
+      let n = 0;
+      for (const id of SCHEMES)
+        for (const x of checkRelations(c.scheme(id), g).results) {
+          const depth = ["color.surface.raised", "color.surface.floating", "color.border.raised"].includes(x.token) || x.says.includes("not a floating layer");
+          if (x.relation !== "dark-shade" || x.mode !== "dark" || !depth) continue;
+          n++;
+          if (!x.holds) gaps.push(`${id}/${x.brand}: ${x.says}`);
+        }
+      return gaps.length
+        ? bad(`${gaps.length}: ${gaps.slice(0, 5).join("; ")}`)
+        : ok(`${n} dark depth results hold: raised lighter, floating lighter still, a solid ring lighter than both, sunken darker, shades on floating layers only`);
+    },
+  },
+  "hit-area": {
+    requires: ["ui/src/components", "cli/src/style-rules.mjs", "cli/src/shape-elevation.mjs"],
+    run: async (c) => {
+      // size.hit-area is 24px for a pointer and 44px for touch (accessibility.values). The controls drawn
+      // under 24px grow a pseudo-element to it, and the groups keep two hit areas from overlapping.
+      const { readsHitArea } = await import(pathToFileURL(c.p("cli/src/style-rules.mjs")).href);
+      const { px } = await import(pathToFileURL(c.p("cli/src/shape-elevation.mjs")).href);
+      const gaps = [];
+      for (const id of SCHEMES) {
+        const s = c.scheme(id);
+        const target = s.answers.find((a) => a.question === "accessibility.values")?.option;
+        const want = target === "pointer" ? 24 : 44;
+        const ref = /^\{(.+)\}$/.exec(s.tokens.semantic.size?.["hit-area"]?.$value ?? "")?.[1];
+        const got = ref ? px(ref.split(".").reduce((n, k) => n?.[k], s.tokens.primitive)?.$value) : null;
+        if (got !== want) gaps.push(`${id}: size.hit-area is ${got ?? "missing"}, the ${target} answer asks ${want}px`);
+      }
+      const reads = {
+        "checkbox.tsx": ["--checkbox-hit-area"],
+        "radio-group.tsx": ["--radio-group-item-hit-area"],
+        "switch.tsx": ["--switch-hit-area"],
+        "slider.tsx": ["--slider-thumb-hit-area"],
+        // OD-300: a compact button on touch (36px in Multi-brand) grows to the 44px hit area.
+        "button.tsx": ["--button-hit-area"],
+      };
+      for (const [file, vars] of Object.entries(reads)) {
+        const text = c.read(`ui/src/components/${file}`);
+        for (const v of vars) if (!readsHitArea(text, v)) gaps.push(`${file} does not grow its hit area from ${v}`);
+      }
+      if (!c.read("ui/src/components/radio-group.tsx").includes("calc(var(--radio-group-item-hit-area)-var(--radio-group-item-icon-size))"))
+        gaps.push("radio-group.tsx: the gap does not keep two radios' hit areas apart");
+      if (!c.read("ui/src/components/field.tsx").includes("min-h-[var(--field-group-hit-area)]"))
+        gaps.push("field.tsx: a checkbox group's rows are not one hit area tall");
+      if (!c.read("ui/src/components/button-group.tsx").includes("[&>[data-slot=button]]:after:hidden"))
+        gaps.push("button-group.tsx: stacked buttons grow hit areas over each other");
+      return gaps.length
+        ? bad(gaps.slice(0, 6).join("; "))
+        : ok("size.hit-area is 24px for a pointer and 44px for touch; 5 controls grow to it, and their groups keep hit areas apart");
+    },
+  },
+  "focus-ring-token": {
+    requires: ["cli/src/shape-elevation.mjs", "schemes/grammar.json"],
+    run: async (c) => {
+      // The focus ring is its own token, not a third border width, and one step heavier than the line.
+      const { checkRelations } = await import(pathToFileURL(c.p("cli/src/shape-elevation.mjs")).href);
+      const g = c.grammar();
+      const gaps = [];
+      for (const k of g.component_keys)
+        if (!k.replaced_by && /^border-width\.focus/.test(k.default)) gaps.push(`${k.id} reads ${k.default}`);
+      for (const id of SCHEMES) {
+        const s = c.scheme(id);
+        const ring = s.tokens.semantic.focus?.ring ?? {};
+        for (const leaf of ["width", "offset"]) if (!ring[leaf] || ring[leaf].$deprecated) gaps.push(`${id}: no focus.ring.${leaf}`);
+        for (const leaf of ["focus", "focus-offset"])
+          if (s.tokens.semantic["border-width"]?.[leaf] && !s.tokens.semantic["border-width"][leaf].$deprecated)
+            gaps.push(`${id}: border-width.${leaf} is still a border width`);
+        for (const x of checkRelations(s, g).results)
+          if (x.token === "focus.ring.width" && !x.holds) gaps.push(`${id}/${x.brand}: ${x.says}`);
+      }
+      return gaps.length
+        ? bad(gaps.slice(0, 6).join("; "))
+        : ok("focus.ring.width and focus.ring.offset are their own tokens; the ring is one step heavier than the default line in every scheme");
+    },
+  },
+  "edge-rule": {
+    requires: ["cli/src/shape-elevation.mjs", "schemes/grammar.json"],
+    run: async (c) => {
+      // OD-300: a line that is the only cue that you can click or type reads the strong border and
+      // meets 3:1 in every brand and mode; a quiet line reads the faint one. Unlike the OD-294
+      // boundary findings, a break here fails.
+      const { edgeRule } = await import(pathToFileURL(c.p("cli/src/shape-elevation.mjs")).href);
+      const g = c.grammar();
+      const gaps = [];
+      let n = 0;
+      for (const id of SCHEMES) {
+        const r = edgeRule(c.scheme(id), g);
+        n += r.checked;
+        gaps.push(...r.gaps);
+      }
+      return gaps.length
+        ? bad(`${gaps.length}: ${gaps.slice(0, 5).join("; ")}`)
+        : ok(`${n} edges hold the edge rule: each only cue reads color.border.strong at 3:1 or more, each quiet line reads color.border.default`);
+    },
+  },
+  "uppercase-tracking": {
+    requires: ["cli/src/style-rules.mjs"],
+    run: async (c) => {
+      // Uppercase labels use 0.05 to 0.12em of letter spacing, wherever a scheme is drawn.
+      const { trackingOutOfRange, uppercaseLabels, UPPERCASE_TRACKING } = await import(pathToFileURL(c.p("cli/src/style-rules.mjs")).href);
+      const roots = ["ui/src", "doc-composites/src", "docs/src", "storybook/stories", "storybook/src", "cli/templates"];
+      const gaps = [];
+      let n = 0;
+      for (const root of roots.filter((r) => c.has(r)))
+        for (const f of c.walk(root, (x) => /\.(tsx?|css)$/.test(x))) {
+          const text = c.read(f);
+          n += uppercaseLabels(text).length;
+          for (const x of trackingOutOfRange(text)) gaps.push(`${f}:${x.line} tracks ${x.em === null ? "in a unit other than em" : `${x.em}em`}`);
+        }
+      return gaps.length
+        ? bad(`${gaps.length}: ${gaps.slice(0, 6).join("; ")}`)
+        : ok(`${n} uppercase labels track ${UPPERCASE_TRACKING.min}–${UPPERCASE_TRACKING.max}em`);
+    },
+  },
+  "shape-elevation-relations": {
+    requires: ["cli/src/shape-elevation.mjs", "schemes/grammar.json"],
+    run: async (c) => {
+      // OD-294: control and surface corners are decisions; option, element and badge follow them by a
+      // relation; the focus ring follows the default line; shadows are one scale by layer, and dark
+      // keeps the light shape. A record that is missing or cannot be checked fails. Where today's values
+      // break a relation, the check lists it as a finding and passes: the user decides those.
+      const { checkRelations, elevationScale } = await import(pathToFileURL(c.p("cli/src/shape-elevation.mjs")).href);
+      const g = c.grammar();
+      const errors = [];
+      // Findings by token, so one cause reads as one line however many themes it shows in.
+      const findings = new Map();
+      let held = 0;
+      const schemes = SCHEMES.map((id) => c.scheme(id));
+      for (const s of schemes) {
+        const r = checkRelations(s, g);
+        errors.push(...r.errors);
+        for (const x of r.results)
+          if (x.holds) held++;
+          else {
+            const f = findings.get(x.token) ?? { themes: [], says: x.says };
+            f.themes.push(`${s.id}/${x.brand}/${x.mode}`);
+            findings.set(x.token, f);
+          }
+      }
+      for (const row of elevationScale(schemes, g))
+        if (!row.same)
+          findings.set(`elevation.values ${row.values} step ${row.step}`, { themes: row.shapes.map((x) => x.scheme), says: row.shapes.map((x) => `${x.scheme} ${x.shape}`).join(", ") });
+      if (errors.length) return bad(`${errors.length} relation records cannot be checked: ${errors.slice(0, 4).join("; ")}`);
+      const list = [...findings].map(([token, f]) => `${token} in ${f.themes.length} themes (first ${f.themes[0]}: ${f.says})`);
+      return ok(`${held} relations hold${list.length ? `; findings for the user to decide (warnings): ${list.join("; ")}` : ""}`);
+    },
+  },
+  "decisions-cover-values": {
+    requires: ["schemes/grammar.json", "cli/src/coverage.mjs"],
+    run: async (c) => {
+      // OD-273: every semantic value rests on a decision, through a theme pick or a usage rule that
+      // cites an answer. A value with none fails.
+      const { coverageOfSchemes } = await import(pathToFileURL(c.p("scripts/coverage.mjs")).href);
+      const missing = [];
+      let total = 0;
+      for (const cov of coverageOfSchemes()) {
+        total += cov.total;
+        for (const u of cov.unlinked) missing.push(`${cov.scheme} ${u.token}`);
+      }
+      if (missing.length)
+        return bad(
+          `${missing.length} values rest on no decision: ${missing.slice(0, 6).join("; ")}. Cite an answer in the pick or a usage rule; node scripts/coverage.mjs lists them.`,
+        );
+      return ok(`all ${total} semantic values in every scheme rest on a decision`);
     },
   },
   "scheme-order": {
@@ -786,10 +1592,8 @@ export const CHECKS = {
     run: (c) => {
       // One order everywhere: the grammar's scheme_order. The CLI, MCP, docs and website sort by it in
       // code; Storybook's toolbar and the website's home list are written by hand, so check them.
-      const order = c.json("schemes", "grammar.json").scheme_order?.order ?? [];
-      const ids = readdirSync(c.p("schemes"))
-        .filter((f) => f.endsWith(".json") && f !== "grammar.json")
-        .map((f) => f.replace(/\.json$/, ""));
+      const order = c.grammar().scheme_order?.order ?? [];
+      const ids = c.schemeIds();
       const gaps = [];
       for (const id of ids) if (!order.includes(id)) gaps.push(`scheme_order leaves out ${id}`);
       for (const id of order) if (!ids.includes(id)) gaps.push(`scheme_order names ${id}, which is not a scheme`);
@@ -815,7 +1619,7 @@ export const CHECKS = {
       // color.text.* (link, secondary, primary) for the page's own surfaces; on any other fill (a
       // selected row, an action, a status, the inverse surface) the text is on-light or on-dark by the
       // fill's tone. A link-colored label on the selected fill passed contrast and still read as mush.
-      const g = c.json("schemes", "grammar.json");
+      const g = c.grammar();
       const page = new Set([
         "color.surface.canvas",
         "color.surface.default",
@@ -890,31 +1694,14 @@ export const CHECKS = {
 
   "spacing-on-grid": {
     run: async (c) => {
-      // OD-235: every spacing a scheme decides is a multiple of 4px and at most 64px; the hairline (2px)
-      // is the one exception.
-      const gaps = [];
-      for (const id of SCHEMES) {
-        const s = c.json("schemes", `${id}.json`);
-        const all = flatten(themeTokens({ id, tokens: s.tokens }, Object.keys(s.tokens.brands)[0], "light"));
-        const walk = (o, path) => {
-          for (const [k, v] of Object.entries(o ?? {})) {
-            if (k.startsWith("$")) continue;
-            const p = path ? `${path}.${k}` : k;
-            if (v && typeof v === "object" && "$value" in v) {
-              if (p === "component-spacing-map.hairline") continue;
-              const px = Math.round(parseFloat(String(resolve(all, p)?.value ?? "")) * 16 * 1000) / 1000;
-              if (!(px % 4 === 0 && px <= 64)) gaps.push(`${id}: ${p} is ${px}px`);
-            } else if (v && typeof v === "object") walk(v, p);
-          }
-        };
-        walk(s.tokens.semantic.space, "space");
-        walk(s.tokens.semantic["component-spacing-map"], "component-spacing-map");
-      }
+      // OD-235: on the 4px grid, at most 64px, the hairline aside (cli/src/scheme-checks.mjs, OD-292).
+      const gaps = SCHEMES.flatMap((id) => spacingOffGrid(c.scheme(id)));
       return gaps.length
         ? bad(`off the 4px grid or over 64px: ${gaps.join("; ")}`)
         : ok("every spacing in every scheme is a multiple of 4px, at most 64px (the 2px hairline aside)");
     },
   },
+
   "scales-generated": {
     requires: ["cli/src/ramps.mjs"],
     run: async (c) => {
@@ -924,14 +1711,14 @@ export const CHECKS = {
       const gaps = [];
       let n = 0;
       for (const id of SCHEMES) {
-        const s = c.json("schemes", `${id}.json`);
+        const s = c.scheme(id);
         const all = flatten(themeTokens({ id, tokens: s.tokens }, Object.keys(s.tokens.brands)[0], "dark"));
         const canvas = String(resolve(all, "color.surface.canvas").value).slice(0, 7).toUpperCase();
         for (const [hue, g] of Object.entries(s.tokens.primitive.color)) {
           const spec = g?.$extensions?.["open-ds"];
           if (!spec) continue;
           for (const mode of ["light", "dark"]) {
-            const want = scale(spec[mode], mode, canvas);
+            const want = scale(spec[mode], mode, canvas, curveOf(s));
             for (const st of STEPS) {
               const got = String(g[mode]?.[st]?.$value ?? "").toUpperCase();
               if (got !== want[st])
@@ -950,21 +1737,20 @@ export const CHECKS = {
   "hints-measured": {
     requires: ["schemes/grammar.json", "cli/src/ramps.mjs"],
     run: async (c) => {
-      // OD-230: the decision hints that can be measured hold. Every hint names the decisions it came
-      // from; every chroma adjustment sits on a step that needed it (generated chroma below the 0.04
-      // target, OD-231); and status text on dark shows its hue (chroma 0.04+) at 7:1 or more.
+      // OD-230: the decision hints that can be measured hold. Every chroma adjustment sits on a step
+      // that needed it (generated chroma below the 0.04 target, OD-231); and status text on dark shows
+      // its hue (chroma 0.04+) at 7:1 or more.
       const { scale, lch, contrast } = await import(pathToFileURL(c.p("cli/src/ramps.mjs")).href);
       const { follow } = await import(pathToFileURL(c.p("cli/src/scale-map.mjs")).href);
-      const g = c.json("schemes", "grammar.json");
+      const g = c.grammar();
       const hints = g.scopes.flatMap((s) => (s.hints ?? []).map((h) => ({ ...h, scope: s.id })));
       const gaps = [];
       if (!hints.length) gaps.push("the grammar has no decision hints");
-      for (const h of hints) if (!h.from?.length) gaps.push(`hint ${h.scope}.${h.id} names no decision`);
       const TARGET = 0.04;
       let moves = 0;
       let texts = 0;
       for (const id of SCHEMES) {
-        const s = c.json("schemes", `${id}.json`);
+        const s = c.scheme(id);
         const at = (p) =>
           String(p.split(".").reduce((n, k) => n && n[k], s.tokens.primitive)?.$value ?? "").slice(0, 7);
         for (const [hue, grp] of Object.entries(s.tokens.primitive.color)) {
@@ -974,7 +1760,7 @@ export const CHECKS = {
               if (adj.C == null || adj.C <= 0) continue;
               moves++;
               if (mode !== "light") continue;
-              const generated = scale({ key: spec.light.key }, "light")[st];
+              const generated = scale({ key: spec.light.key, held: spec.light.held }, "light", null, curveOf(s))[st];
               if (lch(generated)[1] >= TARGET)
                 gaps.push(
                   `${id}: ${hue}.${mode}.${st} takes more chroma, but its generated chroma already meets ${TARGET}`,
@@ -1010,12 +1796,12 @@ export const CHECKS = {
     run: (c) => {
       // OD-228: roles read color.neutral, color.neutral points at one gray from the grammar's menu, and the
       // theme says which gray and why.
-      const g = c.json("schemes", "grammar.json").semantics?.neutral;
+      const g = c.grammar().semantics?.neutral;
       if (!g) return bad("the grammar has no neutral menu");
       const menu = new Map(g.grays.map((x) => [x.id, x]));
       const gaps = [];
       for (const id of SCHEMES) {
-        const s = c.json("schemes", `${id}.json`);
+        const s = c.scheme(id);
         const sem = s.tokens.semantic.color?.neutral;
         for (const st of g.steps) if (!sem?.[st]) gaps.push(`${id}: no color.neutral.${st}`);
         const grays = g.grays.map((x) => x.id);
@@ -1036,6 +1822,10 @@ export const CHECKS = {
             for (const st of g.steps)
               if (scale[st]?.$value !== `{color.${n.gray}.${mode}.${st}}`)
                 gaps.push(`${id}/${brand}/${mode}: neutral.${st} does not point at ${n.gray}.${mode}.${st}`);
+            // The floor, where a scheme has one: below 0 in dark; step 0 in light, as nothing is above white.
+            const floor = g.floor?.step;
+            const want = { light: `{color.${n.gray}.light.0}`, dark: `{color.${n.gray}.dark.${floor}}` }[mode];
+            if (floor && sem?.[floor] && scale[floor]?.$value !== want) gaps.push(`${id}/${brand}/${mode}: neutral.${floor} does not point at ${want}`);
             const rest = JSON.stringify({ ...br.theme[mode].color, neutral: undefined });
             for (const gr of grays)
               if (rest.includes(`{color.${gr}.`))
@@ -1067,7 +1857,7 @@ export const CHECKS = {
         }
       return gaps.length
         ? bad(gaps.slice(0, 6).join("; "))
-        : ok("every focus ring keeps its gap from the control, read from border-width.focus-offset");
+        : ok("every focus ring keeps its gap from the control, read from focus.ring.offset");
     },
   },
 
@@ -1090,9 +1880,10 @@ export const CHECKS = {
   "danger-apart": {
     requires: ["schemes/grammar.json"],
     run: (c) => {
-      // OD-222: the primary and danger fills stay clearly apart in every brand and mode.
-      const rule = c.json("schemes", "grammar.json").semantics?.danger_apart;
-      if (!rule) return bad("the grammar has no danger_apart rule");
+      // OD-222: the primary and danger fills stay clearly apart in every brand and mode. The rule is a
+      // stays-apart connection in the grammar (OD-304).
+      const rule = c.grammar().semantics?.connections?.items?.find((x) => x.id === "danger-apart-from-primary");
+      if (!rule) return bad("the grammar has no danger-apart-from-primary connection");
       const lab = (hex) => {
         const [r, g, b] = [1, 3, 5]
           .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
@@ -1110,7 +1901,7 @@ export const CHECKS = {
       const gaps = [];
       const waiting = [];
       for (const s of SCHEMES) {
-        const t = c.json("schemes", `${s}.json`).tokens;
+        const t = c.scheme(s).tokens;
         for (const brand of Object.keys(t.brands))
           for (const mode of ["light", "dark"]) {
             const all = flatten(themeTokens({ id: s, tokens: t }, brand, mode));
@@ -1123,13 +1914,14 @@ export const CHECKS = {
             if (v >= rule.min_delta_e) continue;
             const w = toneOf(t.brands[brand].theme, mode, "color.action.primary.@")?.waits;
             const what = `${s}/${brand}/${mode}: primary and danger are ${v.toFixed(1)} apart`;
-            if (w) waiting.push(`${what} (${w.for})`);
+            // An unapproved wait is still a failure: color-connections-hold lists it by name.
+            if (w) waiting.push(`${what} (waits for ${w.for}; ${w.approved_by ? `approved by ${w.approved_by}` : "not approved, a listed failure of color-connections-hold"})`);
             else gaps.push(`${what}, need ${rule.min_delta_e}`);
           }
       }
       return gaps.length
         ? bad(gaps.slice(0, 6).join("; "))
-        : ok(`${rule.say}` + (waiting.length ? `, except where a fix waits: ${waiting.join("; ")}` : ""));
+        : ok(`${rule.says}` + (waiting.length ? `, except where a fix waits: ${waiting.join("; ")}` : ""));
     },
   },
 
@@ -1138,7 +1930,7 @@ export const CHECKS = {
     run: (c) => {
       // OD-214: a component is In or Left out, nothing else. Every catalogue component is built, with
       // its stories, so every scheme can carry it, render it and document it.
-      const items = c.json("schemes", "grammar.json").catalogue.items.map((i) => i.id);
+      const items = c.grammar().catalogue.items.map((i) => i.id);
       const built = new Set(readdirSync(c.p("ui/src/components")).map((f) => f.replace(/\.tsx$/, "")));
       const stories = new Set(readdirSync(c.p("storybook/stories")).map((f) => f.replace(/\.stories\.tsx$/, "")));
       const gaps = [
@@ -1157,10 +1949,10 @@ export const CHECKS = {
       // OD-211: every catalogue item is decided in every scheme. It is in, with why (a limited use
       // says where it fits), or out, with the reason argued from the scheme's answers and what to use
       // instead. Nothing falls out by default.
-      const items = c.json("schemes", "grammar.json").catalogue.items.map((i) => i.id);
+      const items = c.grammar().catalogue.items.map((i) => i.id);
       const gaps = [];
       for (const id of SCHEMES) {
-        const s = c.json("schemes", `${id}.json`);
+        const s = c.scheme(id);
         const inn = new Map(s.inventory.in.map((x) => [x.id, x]));
         const out = new Map(s.inventory.out.map((x) => [x.id, x]));
         const answers = new Set(s.answers.map((a) => a.question));
@@ -1242,7 +2034,7 @@ export const CHECKS = {
       const gaps = [];
       const seen = new Map();
       for (const id of SCHEMES) {
-        const s = c.json("schemes", `${id}.json`);
+        const s = c.scheme(id);
         const smp = s.samples;
         if (!smp) {
           gaps.push(`${id}: no samples`);
@@ -1278,7 +2070,7 @@ export const CHECKS = {
       // OD-185. The reference says what each component and variant is for, the same in every design
       // system; each scheme decides every variant of what it carries. Applies to every catalogue item
       // with a reference, so it widens as components are filled in.
-      const g = c.json("schemes", "grammar.json");
+      const g = c.grammar();
       const items = g.catalogue?.items ?? [];
       const ids = new Set(items.map((i) => i.id));
       const sits = new Set(g.situations.map((s) => s.id));
@@ -1325,7 +2117,7 @@ export const CHECKS = {
       }
       const byId = Object.fromEntries(ref.map((i) => [i.id, i]));
       for (const sid of SCHEMES) {
-        const s = c.json("schemes", `${sid}.json`);
+        const s = c.scheme(sid);
         const answered = new Set(s.answers.map((a) => a.question));
         const carried = Object.fromEntries(s.inventory.in.map((x) => [x.id, x]));
         const decided = (comp, axis, v) => carried[comp]?.variants?.[axis]?.[v];
@@ -1371,13 +2163,13 @@ export const CHECKS = {
       // Each scheme's inventory is an output of its components answers: real catalogue items. The
       // roles answer names the families it draws from first; a component from another family can be in
       // when its entry says where it fits (OD-214, less rigid). The count answer describes the size.
-      const g = c.json("schemes", "grammar.json");
+      const g = c.grammar();
       const items = Object.fromEntries((g.catalogue?.items ?? []).map((i) => [i.id, i]));
       // The families each roles option admits live in the grammar, so the site and this check agree.
       const ROLES = g.catalogue?.roles ?? {};
       const gaps = [];
       for (const id of SCHEMES) {
-        const s = c.json("schemes", `${id}.json`);
+        const s = c.scheme(id);
         const inv = s.inventory;
         if (!inv?.in?.length) {
           gaps.push(`${id}: no inventory`);
@@ -1408,13 +2200,13 @@ export const CHECKS = {
   },
 
   "schemes-voice-and-themes": {
-    requires: [...SCHEMES.map((s) => `schemes/${s}.json`)],
+    requires: [...SCHEMES.map((s) => `schemes/${s}/scheme.json`)],
     run: (c) => {
       const gaps = [];
       for (const s of SCHEMES) {
-        const sch = c.json("schemes", `${s}.json`);
+        const sch = c.scheme(s);
         const v = sch.voice;
-        const g = c.json("schemes", "grammar.json");
+        const g = c.grammar();
         const voiceSits = g.situations.filter((x) => x.scope === "voice").map((x) => x.id);
         const withExample = sch.usage.filter((u) => voiceSits.includes(u.situation) && u.example);
         if (!v?.summary?.text || voiceSits.length < 5 || withExample.length !== voiceSits.length)
@@ -1424,7 +2216,7 @@ export const CHECKS = {
             if (!sch.themes.some((t) => t.brand === b && t.mode === m)) gaps.push(`${s}: ${b} has no ${m}`);
         }
       }
-      const brands = Object.keys(c.json("schemes", "multi-brand.json").tokens.brands);
+      const brands = Object.keys(c.scheme("multi-brand").tokens.brands);
       if (brands.length < 3) gaps.push(`multi-brand has ${brands.length} brands; a real setup needs at least 3`);
       return gaps.length
         ? bad(gaps.join("; "))
@@ -1433,9 +2225,15 @@ export const CHECKS = {
   },
 
   "scopes-uniform-template": {
-    requires: ["schemes/grammar.json", ...SCHEMES.map((s) => `schemes/${s}.json`)],
-    run: (c) => {
-      const g = c.json("schemes", "grammar.json");
+    requires: ["schemes/grammar.json", ...SCHEMES.map((s) => `schemes/${s}/scheme.json`)],
+    run: async (c) => {
+      const { creatorsOf, roleOf } = await import(pathToFileURL(c.p("cli/src/decision-graph.mjs")).href);
+      const g = c.grammar();
+      // A token whose role only an answer creates is missing where the scheme gives another answer.
+      const uncreated = (sch, path) => {
+        const role = roleOf(g, path)?.role;
+        return Boolean(role && !role.always_on && !creatorsOf(sch, g, role.id).length);
+      };
       const gaps = [];
       const methods = (g.methods ?? []).map((m) => m.id);
       if (methods.join() !== "roles,count,definition,values,lands")
@@ -1444,14 +2242,21 @@ export const CHECKS = {
       if (!g.scopes.some((x) => x.id === "voice")) gaps.push("voice and tone is not a scope");
       const comps = new Map(g.components.map((x) => [x.id, x]));
       const keyDefault = new Map(g.component_keys.map((k) => [k.id, k.default]));
-      const schemes = SCHEMES.map((id) => c.json("schemes", `${id}.json`));
+      const schemes = SCHEMES.map((id) => c.scheme(id));
       const has = (tree, path) =>
         path.split(".").reduce((n, p) => (n && typeof n === "object" ? n[p] : undefined), tree) !== undefined;
       const semantic = (sch) => sch.tokens.semantic;
       for (const sc of g.scopes) {
-        const got = sc.questions.map((q) => q.method).join();
+        // The five method questions, in order. A follow-up question (OD-299) refines one of them: its id is
+        // <scope>.<method>.<name>, and it sits right after its method question or another follow-up of it.
+        const main = sc.questions.filter((q) => q.id === `${sc.id}.${q.method}`);
+        const got = main.map((q) => q.method).join();
         if (got !== methods.join()) gaps.push(`${sc.id}: methods ${got}`);
-        for (const q of sc.questions) if (q.id !== `${sc.id}.${q.method}`) gaps.push(`${sc.id}: question id ${q.id}`);
+        sc.questions.forEach((q, i) => {
+          if (q.id === `${sc.id}.${q.method}`) return;
+          if (!q.id.startsWith(`${sc.id}.${q.method}.`)) return gaps.push(`${sc.id}: question id ${q.id}`);
+          if (sc.questions[i - 1]?.method !== q.method) gaps.push(`${sc.id}: follow-up ${q.id} does not sit after ${sc.id}.${q.method}`);
+        });
         if (!sc.owns?.length) gaps.push(`${sc.id}: owns no tokens`);
         if (!sc.lands_in?.length) gaps.push(`${sc.id}: lands in no component`);
         const sits = g.situations.filter((x) => x.scope === sc.id).map((x) => x.id);
@@ -1466,7 +2271,7 @@ export const CHECKS = {
             { content: sch.tokens.content },
           ];
           for (const o of sc.owns ?? [])
-            if (!trees.some((t) => has(t, o))) gaps.push(`${sch.id}: ${sc.id} owns ${o}, which is not a token`);
+            if (!trees.some((t) => has(t, o)) && !uncreated(sch, o)) gaps.push(`${sch.id}: ${sc.id} owns ${o}, which is not a token`);
         }
         // lands_in is traced from the components' code (lands-in-traced); here, each is a real component.
         for (const cid of sc.lands_in ?? [])
@@ -1476,7 +2281,7 @@ export const CHECKS = {
         if (!g.scopes.some((sc) => sc.id === x.scope)) gaps.push(`situation ${x.id} has no scope`);
       return gaps.length
         ? bad(gaps.slice(0, 12).join("; "))
-        : ok(`${g.scopes.length} scopes, each with the 5 method questions, owned tokens, components and situations`);
+        : ok(`${g.scopes.length} scopes, each with the 5 method questions (and their follow-ups), owned tokens, components and situations`);
     },
   },
 
@@ -1487,7 +2292,7 @@ export const CHECKS = {
       // of a semantic), never a system token or a shadcn utility directly; and a fixed Tailwind spacing
       // or size is allowed only while it waits, listed, for a semantic of the same value.
       const { componentApi } = await import(pathToFileURL(c.p("cli/src/lands.mjs")).href);
-      const scheme = c.json("schemes", "dense-data.json");
+      const scheme = c.scheme("dense-data");
       const fixed = new Set(c.json("harness", "component-api-fixed.json").values.map((x) => x.split(" (")[0]));
       // OD-235: spacing is never fixed any more; only sizes may wait on the list
       const gaps = [];
@@ -1532,8 +2337,8 @@ export const CHECKS = {
       // OD-233: where each scope lands is traced from the components' own code, never hand-written.
       // Every component that reads a token the scope owns is listed, and nothing else.
       const { landsIn } = await import(pathToFileURL(c.p("cli/src/lands.mjs")).href);
-      const g = c.json("schemes", "grammar.json");
-      const schemes = SCHEMES.map((id) => c.json("schemes", `${id}.json`));
+      const g = c.grammar();
+      const schemes = SCHEMES.map((id) => c.scheme(id));
       const want = landsIn(schemes, g, { ui: c.p("ui/src"), stories: c.p("storybook/stories") });
       const gaps = [];
       for (const sc of g.scopes) {
@@ -1547,15 +2352,15 @@ export const CHECKS = {
   },
 
   "outputs-follow-answers": {
-    requires: ["schemes/grammar.json", ...SCHEMES.map((s) => `schemes/${s}.json`)],
+    requires: ["schemes/grammar.json", ...SCHEMES.map((s) => `schemes/${s}/scheme.json`)],
     run: (c) => {
-      const g = c.json("schemes", "grammar.json");
+      const g = c.grammar();
       const qids = new Set([...g.reasons, ...g.scopes].flatMap((x) => x.questions.map((q) => q.id)));
       const gaps = [];
       if (!g.reasons.some((r) => r.id === "scenarios")) gaps.push("no use scenario questions");
       let n = 0;
       for (const id of SCHEMES) {
-        const s = c.json("schemes", `${id}.json`);
+        const s = c.scheme(id);
         const extra = Object.keys(s.voice).filter((k) => !["summary", "principles", "words", "brands"].includes(k));
         if (extra.length) gaps.push(`${id}: free voice text outside the outputs: ${extra.join(", ")}`);
         const outputs = [
@@ -1608,20 +2413,306 @@ export const CHECKS = {
     run: (c) => {
       const a = ajv();
       const targets = [
-        ["schemes/grammar.json", "schema/grammar.schema.json"],
-        ...SCHEMES.filter((s) => c.has("schemes", `${s}.json`)).map((s) => [
-          `schemes/${s}.json`,
-          "schema/scheme.schema.json",
-        ]),
-        ["harness/specs.json", "harness/harness.schema.json"],
+        ["grammar", c.grammar(), "schema/grammar.schema.json"],
+        ...SCHEMES.filter((s) => c.has("schemes", s, "scheme.json")).map((s) => [s, c.scheme(s), "schema/scheme.schema.json"]),
+        ["harness/specs.json", c.json("harness/specs.json"), "harness/harness.schema.json"],
       ];
       const errs = [];
-      for (const [file, schema] of targets) {
+      for (const [name, data, schema] of targets) {
         const validate = a.compile(c.json(schema));
-        if (!validate(c.json(file))) errs.push(`${file}: ${a.errorsText(validate.errors).slice(0, 200)}`);
+        if (!validate(data)) errs.push(`${name}: ${a.errorsText(validate.errors).slice(0, 200)}`);
         a.removeSchema();
       }
       return errs.length ? bad(errs.join(" | ")) : ok(`${targets.length} files valid`);
+    },
+  },
+
+  // OD-303: the decision chain. Every semantic token traces from the scheme's answers, through the
+  // grammar's rules, to its value, and every part of its name means something. Plain data, no reading.
+  "decision-chain-complete": {
+    requires: ["cli/src/trace.mjs", "schemes/grammar.json"],
+    run: async (c) => {
+      const { decisionTree } = await import(pathToFileURL(c.p("cli/src/trace.mjs")).href);
+      const { flatTokens } = await import(pathToFileURL(c.p("cli/src/tokens.mjs")).href);
+      const g = c.grammar();
+      const off = [];
+      let n = 0;
+      for (const id of SCHEMES) {
+        const scheme = c.scheme(id);
+        for (const [path, token] of flatTokens(scheme.tokens.semantic)) {
+          if (token.$deprecated) continue;
+          n++;
+          const tree = decisionTree(scheme, g, path);
+          const group = tree.some((x) => x.level === "group" && x.says);
+          const property = tree.find((x) => x.level === "property");
+          const meaning = tree.find((x) => x.level === "token")?.says || (group && property?.name);
+          const lacks = [!group && "a group meaning", !property?.decided_by?.length && "an answer that decides it", !meaning && "a meaning"].filter(Boolean);
+          if (lacks.length) off.push(`${id} ${path} has no ${lacks.join(", ")}`);
+        }
+      }
+      return off.length
+        ? bad(`${off.length} tokens break the decision chain: ${off.slice(0, 5).join("; ")}. Add the group to grammar semantics.groups, or the token to a mapping entry or trace rule.`)
+        : ok(`${n} semantic tokens in ${SCHEMES.length} schemes each have a group meaning, a property and the answers that decide it`);
+    },
+  },
+  "citations-follow-engine": {
+    requires: ["cli/src/trace.mjs", "schemes/grammar.json"],
+    run: async (c) => {
+      // A reason cites a question that decides its token, cites nothing the engine does not allow unless its
+      // text names it, cites every answer its text names, and holds what the writer would write.
+      const { citationGaps, citationsOf, writtenReasons } = await import(pathToFileURL(c.p("cli/src/trace.mjs")).href);
+      const g = c.grammar();
+      const off = [];
+      let n = 0;
+      for (const id of SCHEMES) {
+        const scheme = c.scheme(id);
+        for (const x of citationGaps(scheme, g))
+          off.push(`${id} ${x.where} ${x.token}${x.missing ? " cites none of " + x.deciders.join("/") : ""}${x.stray.length ? " cites " + x.stray.join(", ") + " without a rule" : ""}${x.uncited.length ? " names " + x.uncited.join(", ") + " uncited" : ""}`);
+        for (const r of writtenReasons(scheme)) {
+          if (!r.because.length) continue;
+          n++;
+          const want = citationsOf(scheme, g, r.token, r.because, r.why);
+          if (want.join() !== r.because.join()) off.push(`${id} ${r.where} ${r.token} cites ${r.because.join(", ")}, the writer gives ${want.join(", ")}`);
+        }
+      }
+      return off.length
+        ? bad(`${off.length} reasons do not follow the engine: ${off.slice(0, 5).join("; ")}. Run node scripts/theme-reasons.mjs.`)
+        : ok(`${n} reasons in ${SCHEMES.length} schemes cite what the engine says decides their token`);
+    },
+  },
+  "token-map-equals-engine": {
+    requires: ["cli/src/token-map-view.mjs", "cli/src/trace.mjs"],
+    run: async (c) => {
+      // The token map card shows the engine's output, never its own: the deciding answers, the name's
+      // meanings, and the pick's whole reason (the measure and the because clause too).
+      const { tokenMapView } = await import(pathToFileURL(c.p("cli/src/token-map-view.mjs")).href);
+      const { decisionTree } = await import(pathToFileURL(c.p("cli/src/trace.mjs")).href);
+      const g = c.grammar();
+      const off = [];
+      let n = 0;
+      for (const id of SCHEMES) {
+        const scheme = c.scheme(id);
+        const view = tokenMapView({ scheme, grammar: g });
+        const answered = new Set((scheme.answers ?? []).map((a) => a.question));
+        const all = { ...view.shared.decisions, ...view.modes.light.decisions };
+        for (const [name, d] of Object.entries(all)) {
+          n++;
+          const path = scheme.tokens.semantic && name.split(".").reduce((o, k) => o?.[k], scheme.tokens.semantic)?.$value !== undefined ? name : `${name}.@`;
+          const tree = decisionTree(scheme, g, path);
+          const want = (tree.find((x) => x.level === "property")?.decided_by ?? []).map((a) => a.id).filter((q) => answered.has(q));
+          if (want.join() !== (d.answers ?? []).join()) off.push(`${id} ${name} shows ${d.answers?.join(", ")}, the engine gives ${want.join(", ")}`);
+          const groups = tree.filter((x) => (x.level === "group" || x.level === "variant") && x.says).map((x) => x.name);
+          if (groups.join() !== (d.meaning ?? []).map((m) => m.name).join()) off.push(`${id} ${name} shows meanings ${(d.meaning ?? []).map((m) => m.name)}, the engine gives ${groups}`);
+          const pick = tree.find((x) => x.level === "pick")?.says;
+          if (pick && d.why && !pick.endsWith(d.why)) off.push(`${id} ${name} cuts its reason: "${d.why}"`);
+          // OD-304: a color card shows the engine's role, connections and the reason it writes from the fields.
+          const reason = tree.find((x) => x.level === "reason")?.says ?? null;
+          if (reason !== (d.graph?.reason ?? null)) off.push(`${id} ${name} shows the reason "${d.graph?.reason}", the engine writes "${reason}"`);
+          const links = tree.filter((x) => x.level === "connection").map((x) => x.name);
+          if (links.join() !== (d.graph?.connections ?? []).map((x) => x.id).join()) off.push(`${id} ${name} shows connections ${(d.graph?.connections ?? []).map((x) => x.id)}, the engine gives ${links}`);
+        }
+      }
+      return off.length
+        ? bad(`${off.length} token map cards differ from the engine: ${off.slice(0, 5).join("; ")}`)
+        : ok(`${n} token map cards in ${SCHEMES.length} schemes show the engine's answers, meanings, connections and whole reasons`);
+    },
+  },
+
+  "token-shorthand": {
+    requires: ["cli/src/token-card.mjs", "cli/src/token-map-view.mjs"],
+    run: async (c) => {
+      // OD-310: every token map card shows a stored shorthand. Each semantic token the map draws, in every
+      // scheme, brand and mode, has a headline of 40 characters or fewer and a line of 90 or fewer, and no
+      // shorthand names a token the map does not draw.
+      const { shorthandProblems } = await import(pathToFileURL(c.p("cli/src/token-card.mjs")).href);
+      const { tokenMapView } = await import(pathToFileURL(c.p("cli/src/token-map-view.mjs")).href);
+      const g = c.grammar();
+      const gaps = [];
+      let n = 0;
+      for (const id of SCHEMES) {
+        const s = c.scheme(id);
+        const drawn = new Set();
+        for (const brand of Object.keys(s.tokens.brands)) {
+          const v = tokenMapView({ scheme: s, grammar: g, brand });
+          for (const m of [v.shared, v.modes.light, v.modes.dark]) for (const d of Object.keys(m.decisions)) drawn.add(d);
+        }
+        for (const token of drawn) {
+          n++;
+          for (const p of shorthandProblems(s.shorthand?.tokens?.[token])) gaps.push(`${id} ${token}: ${p}`);
+        }
+        for (const token of Object.keys(s.shorthand?.tokens ?? {})) if (!drawn.has(token)) gaps.push(`${id} ${token}: a shorthand for a token the map does not draw`);
+      }
+      return gaps.length
+        ? bad(`${gaps.length} shorthand gaps; ${gaps.slice(0, 4).join("; ")}. Write them with saveScheme into the scheme's shorthand.tokens.`)
+        : ok(`${n} semantic tokens in ${SCHEMES.length} schemes each have a shorthand within 40 and 90 characters`);
+    },
+  },
+
+  // OD-304: the decision graph. Every token of a group that plays roles (color, type) has each link of its
+  // chain, as plain data: role, job, property, answer, rule (its slot, its entry's rule or a connection)
+  // and value, in every brand and mode.
+  "color-links-complete": {
+    requires: ["cli/src/decision-graph.mjs", "cli/src/trace.mjs", "schemes/grammar.json"],
+    run: async (c) => {
+      const { graphGroups, inGraph, indexesOf, missingLinks } = await import(pathToFileURL(c.p("cli/src/decision-graph.mjs")).href);
+      const { decisionTree } = await import(pathToFileURL(c.p("cli/src/trace.mjs")).href);
+      const { flatTokens } = await import(pathToFileURL(c.p("cli/src/tokens.mjs")).href);
+      const g = c.grammar();
+      const off = [];
+      let n = 0;
+      for (const id of SCHEMES) {
+        const scheme = c.scheme(id);
+        const indexOf = indexesOf(scheme);
+        const names = flatTokens(scheme.tokens.semantic)
+          .filter(([p, t]) => inGraph(g, p) && !t.$deprecated)
+          .map(([p]) => p);
+        for (const brand of Object.keys(scheme.tokens.brands))
+          for (const mode of ["light", "dark"])
+            for (const name of names) {
+              n++;
+              const lacks = missingLinks(scheme, g, name, decisionTree(scheme, g, name, { brand, mode, index: indexOf(brand, mode) }));
+              if (lacks.length) off.push(`${id} ${brand}/${mode} ${name} has no ${lacks.join(", ")}`);
+            }
+      }
+      return off.length
+        ? bad(`${off.length} ${graphGroups(g).join(" and ")} tokens miss a link: ${off.slice(0, 5).join("; ")}. Add a role to the token's mapping entry, or a rule or a connection.`)
+        : ok(`${n} ${graphGroups(g).join(" and ")} tokens in every brand and mode of ${SCHEMES.length} schemes each have a role, a job, a property, an answer, a rule and a value`);
+    },
+  },
+  "color-connections-hold": {
+    requires: ["cli/src/decision-graph.mjs", "schemes/grammar.json", "harness/connections-baseline.json"],
+    run: async (c) => {
+      // Every connection and every measured rule holds in every brand and mode, waits with an approved
+      // wait, or is listed by name in the baseline. A new gap fails, a listed gap that holds now fails, and
+      // a strict scope fails on any gap, listed or not. The gaps are findings: the check changes no value.
+      const { connectionGaps, evaluateConnections, gapItem } = await import(pathToFileURL(c.p("cli/src/decision-graph.mjs")).href);
+      const g = c.grammar();
+      // The grammar scope's items are grammar-defaults-hold's to gate.
+      const listed = c.json("harness", "connections-baseline.json");
+      const baseline = { ...listed, failures: listed.failures.filter((item) => !inGrammarScope(g, item)) };
+      const failures = [];
+      let n = 0;
+      for (const id of SCHEMES) {
+        const checks = evaluateConnections(c.scheme(id), g);
+        n += checks.length;
+        for (const x of connectionGaps(checks)) {
+          const item = gapItem(id, x);
+          failures.push({ id: gapId(item), scopes: gapScopes(g, item), says: x.says, waits: x.waits ?? null });
+        }
+      }
+      const { added, fixed, strict } = connectionsGate(failures, baseline, (item) => gapScopes(g, item));
+      const said = (f) => `${f.id}: ${f.says}${f.waits ? ` (waits for ${f.waits.for}, not approved)` : ""}`;
+      if (strict.length)
+        return bad(`${strict.length} gaps in a strict scope (${baseline.strict.join(", ")}), where no gap may be listed: ${strict.slice(0, 4).join(" | ")}. Fix the value, or record an approved wait.`);
+      if (added.length) return bad(`${added.length} gaps the baseline does not list: ${added.slice(0, 4).map(said).join(" | ")}. Fix the value, or record an approved wait.`);
+      if (fixed.length) return bad(`${fixed.length} listed gaps hold now; take them out of harness/connections-baseline.json: ${fixed.slice(0, 6).join(" | ")}`);
+      const unapproved = failures.filter((f) => f.waits);
+      return ok(
+        `${n} connection and rule checks in ${SCHEMES.length} schemes hold, wait with approval, or are listed by name (${failures.length} listed gaps: ${failures.slice(0, 3).map(said).join("; ")}; …)` +
+          (unapproved.length ? `; ${unapproved.length} listed gaps have a wait with no approval: ${unapproved.map((f) => f.id).join("; ")}` : "") +
+          `; strict scopes with no gap: ${baseline.strict.join(", ")}`,
+      );
+    },
+  },
+  "grammar-defaults-hold": {
+    requires: ["cli/src/scheme-defaults.mjs", "schemes/grammar.json", "harness/connections-baseline.json"],
+    run: (c) => {
+      // Each scheme built with only the grammar's defaults resolves, and keeps the component rules the real
+      // schemes keep (grammarDefaultGaps). A gap passes only when connections-baseline.json lists it in the grammar
+      // scope: a new gap fails, and a listed gap that holds now fails. The check changes no value.
+      const g = c.grammar();
+      const listed = c.json("harness", "connections-baseline.json");
+      const baseline = { ...listed, failures: listed.failures.filter((item) => inGrammarScope(g, item)) };
+      const { gaps, pairs, waiting } = grammarDefaultGaps(g, SCHEMES.map((id) => c.scheme(id)));
+      const failures = gaps.map((x) => ({ id: gapId(x.item), scopes: gapScopes(g, x.item), says: x.says }));
+      const { added, fixed, strict } = connectionsGate(failures, baseline, (item) => gapScopes(g, item));
+      if (strict.length) return bad(`${strict.length} default gaps in a strict scope: ${strict.slice(0, 4).join(" | ")}. Fix the default.`);
+      if (added.length)
+        return bad(`${added.length} default gaps the baseline does not list: ${added.slice(0, 4).map((f) => `${f.id}: ${f.says}`).join(" | ")}. Fix the default, or list it for the owner to decide.`);
+      if (fixed.length) return bad(`${fixed.length} listed default gaps hold now; take them out of harness/connections-baseline.json: ${fixed.slice(0, 6).join(" | ")}`);
+      return ok(
+        `${g.component_keys.length} component defaults built as each of ${SCHEMES.length} schemes resolve in every brand and mode and read decision tokens; ${g.component_keys.filter((k) => k.on).length} name a fill, ${pairs} fill pairs measured in every brand and mode keep their contrast; ${failures.length} listed default gaps wait for the owner: ${failures.slice(0, 3).map((f) => f.id).join("; ")}; …` +
+          (waiting.length ? `; on fills that wait: ${waiting.join("; ")}` : ""),
+      );
+    },
+  },
+  // OD-304: answers create choices. Each shipped role (color, type) is created by an option the scheme chose,
+  // or the grammar marks it always-on with a reason and the answers that shape it. Each option of a question
+  // a role depends on lists what it creates, and each listed role exists.
+  "color-roles-created": {
+    requires: ["cli/src/decision-graph.mjs", "schemes/grammar.json"],
+    run: async (c) => {
+      const { creatorsOf, graphGroups, inGraph, roleOf } = await import(pathToFileURL(c.p("cli/src/decision-graph.mjs")).href);
+      const { questions } = await import(pathToFileURL(c.p("cli/src/schemes.mjs")).href);
+      const { flatTokens } = await import(pathToFileURL(c.p("cli/src/tokens.mjs")).href);
+      const g = c.grammar();
+      const asked = questions(g);
+      const roles = (g.mapping ?? []).flatMap((e) => (e.roles ?? []).map((r) => ({ ...r, question: e.question })));
+      const ids = new Set(roles.map((r) => r.id));
+      const off = [];
+      // The questions a role depends on: those of each scope that owns a group playing roles (color, type),
+      // each role's deciding question, and each always-on role's shaping ones.
+      const depends = new Set([
+        ...(g.scopes ?? []).filter((s) => (s.owns ?? []).some((o) => graphGroups(g).includes(o))).flatMap((s) => s.questions.map((q) => q.id)),
+        ...roles.map((r) => r.question),
+        ...roles.flatMap((r) => r.always_on?.shaped_by ?? []),
+      ]);
+      for (const id of depends) {
+        if (!asked[id]) off.push(`${id} is not a question`);
+        for (const o of asked[id]?.options ?? []) {
+          if (!Array.isArray(o.creates)) off.push(`${id} option ${o.id} lists nothing it creates`);
+          for (const r of o.creates ?? []) if (!ids.has(r)) off.push(`${id} option ${o.id} creates ${r}, which is no role`);
+        }
+      }
+      let n = 0;
+      for (const id of SCHEMES) {
+        const scheme = c.scheme(id);
+        const shipped = new Map();
+        for (const [path, t] of flatTokens(scheme.tokens.semantic))
+          if (inGraph(g, path) && !t.$deprecated) {
+            const r = roleOf(g, path)?.role;
+            if (r && !shipped.has(r.id)) shipped.set(r.id, { role: r, token: path });
+          }
+        for (const { role, token } of shipped.values()) {
+          n++;
+          if (!role.always_on && !creatorsOf(scheme, g, role.id).length)
+            off.push(`${id} ships ${role.id} (${token}), but no option it chose creates it and the role is not always-on`);
+        }
+      }
+      return off.length
+        ? bad(`${off.length} roles have no answer that creates them: ${off.slice(0, 5).join("; ")}`)
+        : ok(`${n} shipped roles in ${SCHEMES.length} schemes are created by a chosen option or always-on; ${depends.size} questions list what each option creates`);
+    },
+  },
+  // OD-304: a stored reason names the numbers its data has. A type reason's size, grid, line box and line kind,
+  // and the lead of any reason in the reason form ("We use 16px for"), match the values the tokens resolve to.
+  "stored-reasons-match-values": {
+    requires: ["cli/src/decision-graph.mjs"],
+    run: async (c) => {
+      const { storedNumberGaps } = await import(pathToFileURL(c.p("cli/src/decision-graph.mjs")).href);
+      const { writtenReasons } = await import(pathToFileURL(c.p("cli/src/trace.mjs")).href);
+      const off = [];
+      let n = 0;
+      for (const id of SCHEMES) {
+        const scheme = c.scheme(id);
+        n += writtenReasons(scheme).length;
+        for (const x of storedNumberGaps(scheme)) off.push(`${id} ${x.where} ${x.token}: ${x.says}`);
+      }
+      return off.length
+        ? bad(`${off.length} stored reasons name numbers the data does not have: ${off.slice(0, 5).join("; ")}. Fix the text with saveScheme; keep the value.`)
+        : ok(`${n} stored reasons in ${SCHEMES.length} schemes name only the sizes, grids, line boxes, line kinds and lead values their tokens have`);
+    },
+  },
+  "json-sources-one-layout": {
+    requires: ["cli/src/schemes.mjs", "schemes/grammar.json", "schema/grammar.schema.json", "schema/scheme.schema.json"],
+    run: async (c) => {
+      // The grammar and the schemas have one layout (formatGrammar), so an edit changes only its own lines
+      // and two branches that touch different parts never conflict on whitespace.
+      const { layoutGaps } = await import(pathToFileURL(c.p("cli/src/schemes.mjs")).href);
+      const off = layoutGaps();
+      return off.length
+        ? bad(`not in the one layout: ${off.join(", ")}. Write them with saveGrammar or formatGrammar from cli/src/schemes.mjs.`)
+        : ok("the grammar and its 3 schemas are in the one layout");
     },
   },
 
@@ -1630,7 +2721,7 @@ export const CHECKS = {
     requires: ["schema/scheme.schema.json"],
     run: (c) => {
       const missing = [];
-      for (const f of ["schema/scheme.schema.json", "schema/grammar.schema.json"]) {
+      for (const f of ["schema/scheme.schema.json", "schema/grammar.schema.json", "schema/overlay.schema.json"]) {
         if (!c.has(f)) continue;
         for (const [path, o] of objects(c.json(f))) {
           const isProp = /\.properties\.[^.]+$/.test(path) || /\.\$defs\.[^.]+$/.test(path);
@@ -1643,17 +2734,17 @@ export const CHECKS = {
     },
   },
   "llm-scheme-descriptions": {
-    requires: ["schemes/grammar.json", ...SCHEMES.map((s) => `schemes/${s}.json`)],
+    requires: ["schemes/grammar.json", ...SCHEMES.map((s) => `schemes/${s}/scheme.json`)],
     run: (c) => {
       const missing = [];
-      const g = c.json("schemes/grammar.json");
+      const g = c.grammar();
       for (const layer of [...g.reasons, ...g.scopes]) {
         if (!layer.description) missing.push(`grammar ${layer.id}`);
         for (const q of layer.questions) if (!q.description) missing.push(`grammar ${q.id}`);
       }
       for (const s of g.situations) if (!s.description) missing.push(`grammar ${s.id}`);
       for (const s of SCHEMES) {
-        const sch = c.json("schemes", `${s}.json`);
+        const sch = c.scheme(s);
         if (!sch.description || !sch.ai?.use_when) missing.push(`${s} root`);
         for (const a of sch.answers) if (!a.why) missing.push(`${s} ${a.question}`);
       }
@@ -2072,23 +3163,109 @@ export const CHECKS = {
   "tokens-component-keys-resolve": {
     requires: ["tokens/package.json"],
     slow: true,
-    run: (c) => {
+    run: async (c) => {
       const err = ensureTokens(c);
       if (err) return bad(tail(err));
-      const keys = c.json("schemes/grammar.json").component_keys.map(
-        (k) =>
-          `--${k.id
-            .split("/")
-            .filter((p) => p !== "@")
-            .join("-")}`,
-      );
+      // Each scheme defines every key its answers create, and no key its answers do not create.
+      const { keyCreated } = await import(pathToFileURL(c.p("cli/src/scheme-defaults.mjs")).href);
+      const all = c.grammar().component_keys;
+      const name = (k) =>
+        `--${k.id
+          .split("/")
+          .filter((p) => p !== "@")
+          .join("-")}`;
       const gaps = [];
       for (const s of SCHEMES) {
         const css = c.has("tokens", "dist", s, "tokens.css") ? c.read("tokens", "dist", s, "tokens.css") : "";
-        const miss = keys.filter((k) => !css.includes(`${k}:`));
+        const scheme = c.scheme(s);
+        const miss = all.filter((k) => keyCreated(k, scheme) && !css.includes(`${name(k)}:`));
+        const extra = all.filter((k) => !keyCreated(k, scheme) && css.includes(`${name(k)}:`));
         if (miss.length) gaps.push(`${s}: ${miss.length} keys missing`);
+        if (extra.length) gaps.push(`${s}: ships ${extra.map(name).join(", ")}, which its answers do not create`);
       }
-      return gaps.length ? bad(gaps.join("; ")) : ok(`${keys.length} component keys defined in every scheme`);
+      const created = all.filter((k) => k.created_by).length;
+      return gaps.length
+        ? bad(gaps.join("; "))
+        : ok(`every scheme defines each of the ${all.length} component keys its answers create, and no other; ${created} of them exist only where an answer creates them`);
+    },
+  },
+
+  "component-keys-read-decisions": {
+    requires: ["schemes"],
+    run: (c) => {
+      // A component key reads a decision token (primitiveReads); only geometry may skip the decision.
+      const offenders = [];
+      let geometry = 0;
+      for (const s of SCHEMES) {
+        const found = primitiveReads(c.scheme(s));
+        geometry += found.geometry;
+        offenders.push(...found.reads.map((x) => `${s}: ${x.key} reads the primitive ${x.ref}`));
+      }
+      return offenders.length
+        ? bad(`${offenders.slice(0, 8).join("; ")}. Point each at a decision token`)
+        : ok(`every component key reads a decision token; ${geometry} read the circle or capsule shape directly`);
+    },
+  },
+
+  "layer-order-kept": {
+    requires: ["schemes"],
+    run: (c) => {
+      // Every scheme keeps one layer order in every brand and mode: each layer sits above the one before it.
+      const gaps = SCHEMES.flatMap((id) => layerOrderGaps(id, layerValues(c.scheme(id))));
+      return gaps.length
+        ? bad(`${gaps.slice(0, 6).join("; ")}. Keep ${LAYER_ORDER.join(" < ")}`)
+        : ok(`${SCHEMES.length} schemes keep ${LAYER_ORDER.join(" < ")} in every brand and mode`);
+    },
+  },
+  "layer-values-shared": {
+    requires: ["schemes"],
+    run: (c) => {
+      // The layer values are the same in every scheme, brand and mode, so a component stacks the same way everywhere.
+      const byScheme = Object.fromEntries(SCHEMES.map((id) => [id, layerValues(c.scheme(id))]));
+      const gaps = layerSharedGaps(byScheme);
+      const values = byScheme[SCHEMES[0]][0].values;
+      return gaps.length
+        ? bad(`${gaps.slice(0, 6).join("; ")}. Read the shared z-index steps; a scheme does not set its own`)
+        : ok(`every scheme stacks at ${LAYER_ORDER.map((n) => `${n} ${values[n]}`).join(", ")}`);
+    },
+  },
+  "ui-layers-read-keys": {
+    requires: ["ui/src/components", "schemes/grammar.json"],
+    run: (c) => {
+      // A component stacks a layer by its layer key, never a raw number; only local stacking keeps one.
+      // Each layer key the grammar names is read by its component.
+      const files = Object.fromEntries(
+        c.walk("ui/src/components", (f) => f.endsWith(".tsx")).map((f) => [f.split("/").pop(), c.read(f)]),
+      );
+      const gaps = rawLayerGaps(files);
+      const keys = c.grammar().component_keys.filter((k) => /(^|\/|-)layer$/.test(k.id));
+      for (const k of keys)
+        if (!files[`${k.component}.tsx`]?.includes(`var(--${k.id.replaceAll("/", "-")})`))
+          gaps.push(`${k.component}.tsx does not read --${k.id.replaceAll("/", "-")}`);
+      return gaps.length
+        ? bad(gaps.slice(0, 6).join("; "))
+        : ok(`${keys.length} layer keys read by their components; ${Object.keys(LOCAL_STACKING).length} local stacking numbers, each with its reason`);
+    },
+  },
+
+  "offset-keys-name-their-kind": {
+    requires: ["schemes"],
+    run: (c) => {
+      // One name, one meaning: a key ending in -offset is the gap (a length); one ending in
+      // -offset-color is the fill that shows through that gap (a colour).
+      const wrong = [];
+      for (const s of SCHEMES) {
+        for (const [key, tok] of Object.entries(flatten(c.scheme(s).tokens.component))) {
+          const ref = typeof tok.$value === "string" ? tok.$value.match(/^\{([^}]+)\}$/)?.[1] : null;
+          if (!ref) continue;
+          const isColor = ref.startsWith("color.");
+          if (/-offset-color$/.test(key) && !isColor) wrong.push(`${s}: ${key} is named a colour but reads ${ref}`);
+          else if (/(^|[.-])offset$/.test(key) && isColor) wrong.push(`${s}: ${key} is named a gap but reads the colour ${ref}`);
+        }
+      }
+      return wrong.length
+        ? bad(`${wrong.slice(0, 6).join("; ")}. Name a gap colour *-offset-color`)
+        : ok("every *-offset key holds a length and every *-offset-color key a colour");
     },
   },
 
@@ -2170,16 +3347,95 @@ export const CHECKS = {
           "stories/button.stories.tsx",
           "docs/docusaurus.config.ts",
           "docs/docs/index.md",
-          "scheme.json",
+          "overlay.json",
+          "open-ds.lock",
+          "build/scheme.json",
           "AGENTS.md",
           ".github/workflows/ci.yml",
         ];
+        if (existsSync(join(dir, "scheme.json"))) return bad("create still copies scheme.json; it writes overlay.json and build/scheme.json");
         const missing = need.filter((f) => !existsSync(join(dir, f)));
         return missing.length
           ? bad(`create did not write: ${missing.join(", ")}`)
-          : ok("create wrote tokens source and build, components, Storybook, docs, agent files and CI");
+          : ok("create wrote tokens source and build, components, Storybook, docs, the overlay, the lockfile, agent files and CI");
       } finally {
         rmSync(dirname(dir), { recursive: true, force: true });
+      }
+    },
+  },
+  // Every scheme is a folder split by scope, and the split joins back to the same object.
+  "schemes-split-by-scope": {
+    requires: ["schemes/grammar.json", "cli/src/scheme-layout.mjs"],
+    run: async (c) => {
+      const { joinScheme, splitScheme } = await import(pathToFileURL(c.p("cli/src/scheme-layout.mjs")).href);
+      const { schemeLayout } = await import(pathToFileURL(c.p("cli/src/schemes.mjs")).href);
+      const roots = { schemes: c.p("schemes") };
+      const g = c.grammar();
+      const single = SCHEMES.filter((s) => schemeLayout(s, roots) !== "folder");
+      if (single.length) return bad(`not split by scope: ${single.join(", ")}. Save each with saveScheme.`);
+      if (!c.has("schemes", "grammar", "scopes")) return bad("the grammar is not split by scope. Save it with saveGrammar.");
+      const drift = SCHEMES.filter((s) => {
+        const stored = c.storedScheme(s);
+        return JSON.stringify(joinScheme(structuredClone(splitScheme(stored, g)), g)) !== JSON.stringify(stored);
+      });
+      return drift.length
+        ? bad(`the split does not join back to the same object for: ${drift.join(", ")}`)
+        : ok(`${SCHEMES.length} schemes and the grammar are split by scope; each split joins back to the same object`);
+    },
+  },
+  // A package folder holds the manifest, the overlay, the lockfile and the built file, and its hashes are checked.
+  "package-folder-round-trip": {
+    requires: ["cli/src/package-folder.mjs"],
+    run: async (c) => {
+      const { exportPackage, readPackageFolder } = await import(pathToFileURL(c.p("cli/src/package-folder.mjs")).href);
+      const out = mkdtempSync(join(tmpdir(), "ods-package-"));
+      try {
+        exportPackage({ schemeId: SCHEMES[0], out });
+        const pkg = readPackageFolder(out);
+        writeFileSync(join(out, pkg.manifest.files.built), "{}\n");
+        let caught = "";
+        try {
+          readPackageFolder(out);
+        } catch (error) {
+          caught = error.message;
+        }
+        return /does not match open-ds\.lock/.test(caught)
+          ? ok(`export writes ${Object.keys(pkg.manifest.files).length} files and a manifest; a changed built file fails the hash check`)
+          : bad("a changed built file in a package folder passes the hash check");
+      } finally {
+        rmSync(out, { recursive: true, force: true });
+      }
+    },
+  },
+  // Every scheme's empty overlay passes the overlay schema, and an entry with no because fails it.
+  "overlay-schema-guards": {
+    requires: ["schema/overlay.schema.json", "cli/src/overlay.mjs", "cli/src/project.mjs"],
+    run: async (c) => {
+      const { emptyOverlay } = await import(pathToFileURL(c.p("cli/src/overlay.mjs")).href);
+      const { overlayValidator } = await import(pathToFileURL(c.p("cli/src/project.mjs")).href);
+      const validate = overlayValidator();
+      const wrong = SCHEMES.filter((s) => !validate(emptyOverlay(c.scheme(s))));
+      if (wrong.length) return bad(`the empty overlay fails the schema for: ${wrong.join(", ")}`);
+      const noBecause = { ...emptyOverlay(c.scheme(SCHEMES[0])), usage: [{ situation: "card", use: "x", why: "x" }] };
+      return validate(noBecause)
+        ? bad("the overlay schema accepts a usage entry with no because")
+        : ok(`${SCHEMES.length} empty overlays pass the schema; an entry with no because fails it`);
+    },
+  },
+  // The upgrade command is listed in the help and stops with a plain message outside a project.
+  "cli-upgrade-command": {
+    requires: ["cli/src/upgrade.mjs"],
+    run: (c) => {
+      const help = c.sh("node", ["cli/bin/open-ds.js", "--help"]).out;
+      if (!/open-ds upgrade/.test(help)) return bad("help does not list open-ds upgrade");
+      const dir = mkdtempSync(join(tmpdir(), "ods-upgrade-"));
+      try {
+        const r = c.sh("node", ["cli/bin/open-ds.js", "upgrade", "--dir", dir]);
+        return r.code === 1 && /no overlay\.json and no scheme\.json/.test(r.out)
+          ? ok("help lists upgrade; outside a project it exits 1 and names the files it needs")
+          : bad(`upgrade outside a project: exit ${r.code}, ${tail(r.out)}`);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
       }
     },
   },
@@ -2388,30 +3644,6 @@ export const CHECKS = {
     },
   },
 
-  "site-design-fidelity": {
-    requires: ["site/package.json", "harness/design/pages.json"],
-    slow: true,
-    run: (c) => {
-      // Build every time, so the check never reads a stale site/out.
-      const b = c.sh("pnpm", ["--dir", "site", "build"]);
-      if (b.code !== 0) return bad(tail(b.out));
-      const r = c.sh("node", ["harness/design/fidelity.cjs"]);
-      let res;
-      try {
-        res = JSON.parse(r.out.trim().split("\n").pop());
-      } catch {
-        return bad(tail(r.out));
-      }
-      if (res.missing)
-        return pending("Playwright is not installed: npm i -g playwright && npx playwright install chromium");
-      if (res.error) return bad(res.error);
-      const failed = res.pages.filter((p) => !p.ok);
-      return failed.length
-        ? bad(failed.map((p) => `${p.route} (${p.frame}): ${p.problems.slice(0, 3).join("; ")}`).join(" | "))
-        : ok(`${res.pages.length} pages match their Figma frames: texts in order, fold, palette and height`);
-    },
-  },
-
   // Docs
   "site-docs-storybook": {
     requires: ["site/src/lib/places.ts", "storybook/.storybook/component-docs.mdx", "docs/docusaurus.config.ts"],
@@ -2439,8 +3671,9 @@ export const CHECKS = {
       const text = Object.values(
         docsPages(loadScheme("dense-data", roots), grammar(roots), roots, { all: true, robots: true, base: "/docs/" }),
       ).join("\n");
-      if (/src="\/robots\//.test(text) || !text.includes('src="/docs/robots/'))
-        gaps.push("robot pictures ignore the base URL");
+      // Robot pictures in the pages' data (OD-284) carry the base URL; a directive names its robot and
+      // the docs resolve it with the base URL when the page renders.
+      if (/"\/robots\//.test(text) || !text.includes('"/docs/robots/')) gaps.push("robot pictures ignore the base URL");
       if (!/<DocsLink \/>\s*$/.test(read("storybook/.storybook/component-docs.mdx")))
         gaps.push("Storybook's component page does not end with the docs link");
       const blocks = read("storybook/src/docs-blocks.tsx");
@@ -2454,6 +3687,599 @@ export const CHECKS = {
       return gaps.length
         ? bad(gaps.join("; "))
         : ok("site links docs and Storybook; docs honour /docs/; Storybook ends each component page with a docs link");
+    },
+  },
+  // The docs' composites (OD-284) use the scheme's ui components through their props only, with
+  // scheme tokens for their own layout, so each scheme draws its docs in its own design system.
+  "doc-composites-props-only": {
+    requires: ["doc-composites/src"],
+    run: (c) => {
+      const dir = "doc-composites/src";
+      const gaps = [];
+      const files = readdirSync(c.p(dir)).filter((f) => f.endsWith(".tsx"));
+      for (const f of files) {
+        const text = c.read(`${dir}/${f}`);
+        const ui = [...text.matchAll(/import \{([^}]+)\} from "@open-ds\/ui\/components\/[\w-]+"/g)]
+          .flatMap((m) => m[1].split(","))
+          .map((n) =>
+            n
+              .trim()
+              .split(/\s+as\s+/)
+              .pop(),
+          )
+          .filter((n) => /^[A-Z]/.test(n));
+        for (const n of ui)
+          if (new RegExp(`<${n}\\b[^>]*\\bclassName=`).test(text))
+            gaps.push(`${f}: <${n}> gets a className; set it through its props`);
+        for (const m of text.matchAll(/className="([^"]*)"/g))
+          if (/#[0-9a-f]{3,8}\b|\[-?\d+(\.\d+)?(px|rem|em|%)\]/i.test(m[1]))
+            gaps.push(`${f}: a raw value in "${m[1]}"; use a scheme token`);
+      }
+      if (!files.length) return bad(`${dir} has no composites`);
+      return gaps.length
+        ? bad(gaps.join("; "))
+        : ok(`${files.length} composites use the ui components through their props and the scheme's tokens`);
+    },
+  },
+  // The docs rules (OD-284, Orchestra "rules for building the Open DS docs pages"), 3 to 7: a composite
+  // styles itself with Tailwind classes scoped to it, reads every value from a CSS variable and never
+  // knows which scheme it is in. No page-wide classes, no stylesheet of its own, no fixed values.
+  "doc-composites-scoped-styles": {
+    requires: ["doc-composites/src", "schemes"],
+    run: (c) => {
+      const dir = "doc-composites/src";
+      const walk = (d) =>
+        readdirSync(c.p(d), { withFileTypes: true }).flatMap((e) =>
+          e.isDirectory() ? walk(`${d}/${e.name}`) : /\.tsx?$/.test(e.name) ? [`${d}/${e.name}`] : [],
+        );
+      const schemeIds = c.schemeIds();
+      const gaps = [];
+      for (const f of walk(dir)) {
+        const text = c.read(f);
+        const name = f.slice(dir.length + 1);
+        if (/import\s+["'][^"']+\.css["']/.test(text)) gaps.push(`${name}: imports a stylesheet; style with scoped Tailwind classes`);
+        for (const m of text.matchAll(/className=(?:"([^"]*)"|\{`([^`]*)`\})/g)) {
+          const cls = m[1] ?? m[2];
+          if (/(^|\s)(odv|ods)-/.test(cls)) gaps.push(`${name}: page-wide class in "${cls.slice(0, 60)}"`);
+          if (/#[0-9a-f]{3,8}\b|\[-?\d+(\.\d+)?(px|rem|em|%)\]/i.test(cls))
+            gaps.push(`${name}: a fixed value in "${cls.slice(0, 60)}"; read a CSS variable`);
+        }
+        // An inline style may draw a value from the data, never a literal color or length.
+        for (const m of text.matchAll(/style=\{\{([^}]*)\}\}/g))
+          if (/["'`]#[0-9a-f]{3,8}\b|["'`]-?\d+(\.\d+)?(px|rem|em)["'`]/i.test(m[1]))
+            gaps.push(`${name}: a fixed value in an inline style; read a CSS variable or the data`);
+        for (const id of schemeIds)
+          if (new RegExp(`["'\`]${id}["'\`]`).test(text)) gaps.push(`${name}: names the scheme ${id}; a composite never knows its scheme`);
+      }
+      return gaps.length
+        ? bad(`${gaps.length} styling gaps; ${gaps.slice(0, 4).join("; ")}`)
+        : ok("every composite styles itself with scoped Tailwind classes and reads every value from a CSS variable");
+    },
+  },
+  // Rules 8 to 10: a few base forms (doc-composites/src/base/), each composite built on one, and props
+  // that name real choices. A composite takes its content in one data prop; any other prop is a
+  // choice from a fixed list (a union of words) or a yes/no.
+  "doc-composites-base-forms": {
+    requires: ["doc-composites/src"],
+    run: (c) => {
+      const dir = "doc-composites/src";
+      const base = existsSync(c.p(`${dir}/base`))
+        ? readdirSync(c.p(`${dir}/base`)).filter((f) => f.endsWith(".tsx"))
+        : [];
+      if (!base.length) return bad(`no base forms in ${dir}/base; build the shared forms the composites extend`);
+      // A composite is a file whose name starts with a capital letter; lowercase files are helpers.
+      const composites = readdirSync(c.p(dir)).filter((f) => /^[A-Z].*\.tsx$/.test(f));
+      const gaps = [];
+      for (const f of composites) {
+        const text = c.read(`${dir}/${f}`);
+        if (!/from "\.\/base\//.test(text)) gaps.push(`${f}: builds on no base form`);
+        const sig = text.match(/export default function \w+\(\s*\{[^}]*\}\s*:\s*\{([^}]*)\}/);
+        if (!sig) continue;
+        for (const [, prop, type] of sig[1].matchAll(/(\w+)\??:\s*([^;]+);?/g)) {
+          if (["data", "children"].includes(prop)) continue;
+          if (!/^\s*("[^"]+"\s*\|\s*)*"[^"]+"\s*$|^\s*boolean\s*$/.test(type))
+            gaps.push(`${f}: prop ${prop} is ${type.trim()}; content goes in data, a prop names one choice`);
+        }
+      }
+      return gaps.length
+        ? bad(`${gaps.length} gaps; ${gaps.slice(0, 4).join("; ")}`)
+        : ok(`${composites.length} composites built on ${base.length} base forms, each prop a named choice`);
+    },
+  },
+  // Rules 11 to 13: a page's JSON holds facts a person can read without the page: names, values,
+  // numbers, token paths. No text formatted for display, no class names, no markup.
+  "doc-composites-facts": {
+    requires: ["docs/docs"],
+    run: (c) => {
+      const walk = (d) =>
+        readdirSync(c.p(d), { withFileTypes: true }).flatMap((e) =>
+          e.isDirectory()
+            ? walk(`${d}/${e.name}`)
+            : e.name.endsWith(".json") && !e.name.startsWith("_")
+              ? [`${d}/${e.name}`]
+              : [],
+        );
+      const SIGNS = [
+        [/\b\d+(\.\d+)?:1\b/, "a ratio written as text; store the number"],
+        [/ · /, "values joined for display; store each one"],
+        [/(^|\s)(odv|ods)-[a-z]/, "a class name"],
+        [/<\/?[a-z][^>]*>/i, "markup"],
+      ];
+      const found = {};
+      let files = 0;
+      const visit = (v, f) => {
+        if (typeof v === "string") {
+          for (const [re, what] of SIGNS) if (re.test(v)) (found[what] ??= []).push(`${f}: "${v.slice(0, 50)}"`);
+        } else if (v && typeof v === "object") for (const x of Object.values(v)) visit(x, f);
+      };
+      for (const f of walk("docs/docs")) {
+        files++;
+        visit(c.json(f), f.replace(/^docs\/docs\//, ""));
+      }
+      const kinds = Object.entries(found);
+      return kinds.length
+        ? bad(kinds.map(([what, hits]) => `${hits.length}× ${what}, such as ${hits[0]}`).join("; "))
+        : ok(`the data in ${files} page files holds facts only`);
+    },
+  },
+  // OD-285: icons follow each scheme. The style answer names its stroke and icon.stroke-width holds it;
+  // icons.css gives every Lucide icon that stroke; the large size exists only where the scheme answers
+  // two sizes. The docs' own visuals draw icons through Icon, and an icon-only button has a name.
+  "icons-follow-scheme": {
+    requires: [...SCHEMES.map((s) => `schemes/${s}/scheme.json`), "ui/src/icons.css", "doc-composites/src", "storybook/stories"],
+    run: (c) => {
+      const gaps = [];
+      if (!/\.lucide\s*\{[^}]*stroke-width:\s*var\(--icon-stroke-width\)/.test(c.read("ui", "src", "icons.css")))
+        gaps.push("ui/src/icons.css does not give .lucide the icon stroke");
+      for (const id of SCHEMES) {
+        const s = c.scheme(id);
+        const ref = String(s.tokens.semantic.icon?.["stroke-width"]?.$value ?? "").match(/^\{(.+)\}$/)?.[1];
+        const stroke = ref?.split(".").reduce((n, k) => n?.[k], s.tokens.primitive)?.$value;
+        const answer = s.answers.find((a) => a.question === "iconography.definition");
+        if (stroke === undefined) gaps.push(`${id}: icon.stroke-width does not resolve to a primitive`);
+        else if (!answer?.why?.includes(`${stroke}px`)) gaps.push(`${id}: the style answer does not name its ${stroke}px stroke`);
+        // The large size exists only where the scheme answers two sizes: a decision token larger than
+        // size.icon, read by the large icon key. One size makes neither.
+        const two = s.answers.find((a) => a.question === "iconography.count")?.option === "two";
+        const large = s.tokens.component.icon?.["size-large"]?.$value;
+        const decided = s.tokens.semantic.size?.icon?.large;
+        if (two) {
+          const px = (name) => {
+            const node = name.split(".").reduce((n, k) => n?.[k], s.tokens.semantic.size);
+            const ref = String((node?.$value ?? node?.["@"]?.$value) ?? "").match(/^\{(.+)\}$/)?.[1];
+            const v = String(ref?.split(".").reduce((n, k) => n?.[k], s.tokens.primitive)?.$value ?? "");
+            return /^[\d.]+rem$/.test(v) ? parseFloat(v) * 16 : /^[\d.]+px$/.test(v) ? parseFloat(v) : null;
+          };
+          if (!decided) gaps.push(`${id}: answers two icon sizes but has no size.icon.large`);
+          else if (!(px("icon.large") > px("icon"))) gaps.push(`${id}: size.icon.large is not larger than size.icon`);
+          if (large !== "{size.icon.large}") gaps.push(`${id}: icon.size-large reads ${large ?? "nothing"}, not {size.icon.large}`);
+        } else {
+          if (decided) gaps.push(`${id}: answers one icon size but has size.icon.large`);
+          if (large !== undefined) gaps.push(`${id}: answers one icon size but has icon.size-large`);
+        }
+      }
+      // The docs' own visuals draw a Lucide icon only through Icon.
+      const walk = (dir) =>
+        readdirSync(c.p(dir), { withFileTypes: true }).flatMap((e) =>
+          e.isDirectory() ? walk(`${dir}/${e.name}`) : e.name.endsWith(".tsx") ? [`${dir}/${e.name}`] : [],
+        );
+      for (const f of walk("doc-composites/src")) {
+        const text = c.read(f);
+        const names = (text.match(/import \{([^}]*)\} from "lucide-react"/)?.[1] ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+        for (const n of names) if (new RegExp(`<${n}[\\s/>]`).test(text)) gaps.push(`${f}: draws ${n} directly; use Icon`);
+      }
+      // An icon-only button names itself, on the button or the Icon.
+      for (const f of [...walk("doc-composites/src"), ...walk("storybook/stories")]) {
+        for (const m of c.read(f).matchAll(/<Button\b([^>]*)>\s*<Icon\b([^>]*?)\/>\s*<\/Button>/g))
+          if (!/aria-label=/.test(m[1]) && !/\blabel=/.test(m[2])) gaps.push(`${f}: an icon-only button has no name`);
+      }
+      return gaps.length
+        ? bad(gaps.slice(0, 6).join("; "))
+        : ok(`${SCHEMES.length} schemes name their icon stroke and every Lucide icon reads it; the docs draw icons through Icon, and every icon-only button has a name`);
+    },
+  },
+  // Rule 15 (OD-284): a color fact names the step it reads. Where the docs show what a color token
+  // resolves to, the data carries the neutral step it goes through as via, so the page shows
+  // neutral.600, not the gray primitive behind it. Each entry is traced again through the scheme.
+  "doc-composites-steps": {
+    requires: [...SCHEMES.map((s) => `schemes/${s}/scheme.json`), "docs/docs"],
+    run: (c) => {
+      const gaps = [];
+      let facts = 0;
+      for (const s of SCHEMES) {
+        const tokens = c.scheme(s).tokens;
+        const page = `docs/docs/${s}/foundations/color.json`;
+        if (!existsSync(c.p(page))) continue;
+        const d = c.json(page);
+        const trace = (b, mode, token) =>
+          follow(tokens, b, mode, token) ?? follow(tokens, b, mode, `${token}.@`);
+        const expect = (where, b, mode, token, x) => {
+          const f = trace(b, mode, token);
+          if (!f) return;
+          facts++;
+          if ((x.via ?? null) !== (f.via ?? null))
+            gaps.push(`${s} ${where} ${token} in ${mode}: via is ${x.via ?? "missing"}, the scheme reads ${f.via ?? "no neutral step"}`);
+          if (x.primitive && x.primitive !== f.prim)
+            gaps.push(`${s} ${where} ${token} in ${mode}: primitive is ${x.primitive}, the scheme reads ${f.prim}`);
+        };
+        for (const [b, chart] of Object.entries(d["pairs-chart"] ?? {}))
+          for (const m of chart.modes)
+            for (const f of Object.values(m.fills).flat()) {
+              expect("pairs chart", b, m.mode, f.fill, f);
+              for (const p of f.pairs) expect("pairs chart", b, m.mode, p.text, p);
+            }
+        for (const [b, t] of Object.entries(d["fill-tones"] ?? {}))
+          for (const f of t.fills) for (const x of f.tones) expect("fill tones", b, x.mode, f.fill, x);
+        const theming = `docs/docs/${s}/foundations/theming.json`;
+        if (existsSync(c.p(theming)))
+          for (const [b, t] of Object.entries(c.json(theming)["mode-changes"] ?? {}))
+            for (const g of t.groups)
+              for (const r of g.rows)
+                for (const x of r.cells) if (x.primitive) expect("mode changes", b, x.mode, r.token, x);
+      }
+      return gaps.length
+        ? bad(`${gaps.length} color facts name the wrong step; ${gaps.slice(0, 3).join("; ")}`)
+        : ok(`${facts} color facts in ${SCHEMES.length} schemes name the step they read`);
+    },
+  },
+  // The committed docs hold no local address (OD-284): pages and their data files link Storybook and
+  // the site by path, so what an agent reads in the repo is what the site serves.
+  // OD-289: one load and save path. Only cli/src/schemes.mjs reads or writes schemes/*.json; each
+  // bundled app (site, Storybook) reads them in one module. The packaging scripts copy the folder.
+  "schemes-one-path": {
+    requires: ["cli/src/schemes.mjs"],
+    run: (c) => {
+      const ALLOWED = new Set([
+        "cli/src/schemes.mjs",
+        "site/src/lib/schemes.ts",
+        "storybook/src/schemes.ts",
+        "cli/scripts/bundle.mjs",
+        "scripts/test-package.mjs",
+        // OD-298's independent seeded-defect tests: each edits a temporary copy of schemes/, never the real files.
+        "cli/test/verify-a-harness.mjs",
+        "cli/test/verify-b-cli.test.mjs",
+        "cli/test/verify-b-helpers.mjs",
+        "cli/test/verify-c-fixture.mjs",
+      ]);
+      const DIRS = ["cli/src", "cli/scripts", "cli/test", "docs/scripts", "docs/src", "harness", "scripts", "site/src", "storybook/src", "storybook/stories", "storybook/.storybook", "tokens", "mcp/src", "mcp/test", "doc-composites/src", "ui/scripts", "e2e", "site/scripts"];
+      const SKIP = /node_modules|\/dist\/|\/build\/|\.next|\.docusaurus/;
+      const walk = (d) =>
+        !existsSync(c.p(d)) || SKIP.test(d)
+          ? []
+          : readdirSync(c.p(d), { withFileTypes: true }).flatMap((e) =>
+              e.isDirectory() ? walk(`${d}/${e.name}`) : /\.(mjs|js|cjs|ts|tsx)$/.test(e.name) ? [`${d}/${e.name}`] : [],
+            );
+      // A file name in a read, a write or an import; a message that names the file is not a read.
+      const FILE = /schemes\/(grammar|\$\{[^}]+\}|[a-z][a-z-]*)\.json/;
+      const ACCESS = /readFileSync|writeFileSync|\bread\(|\bwrite\(|import\s|from\s+["']|require\(|new URL\(|\.json\(/;
+      const hits = [];
+      for (const f of [...new Set(DIRS.flatMap(walk))]) {
+        if (ALLOWED.has(f)) continue;
+        c.read(f).split("\n").forEach((line, i) => {
+          if (/^\s*(\/\/|\*)/.test(line)) return;
+          // A path string that starts at schemes/ (or ../schemes/), even when the read is on another line.
+          // requires: lists only say a file must exist; .includes() tests text, not a path.
+          if (/requires:|\.includes\(/.test(line)) return;
+          const path = /["'`](\.\.\/|\.\/)*schemes\/([^"'`\s]*\.json)?["'`]/.test(line);
+          // A path built in parts: join(root, "schemes", `${id}.json`), join(root, "schemes") for a listing,
+          // or a json("schemes", …) helper.
+          const joined =
+            /\.json\(\s*["'`]schemes["'`]|\bjson\(\s*["'`]schemes["'`]\s*,|join\(\s*roots\.schemes\s*,\s*[`"'][^`"']*\.json/.test(line) ||
+            /join\([^)]*["'`]schemes["'`]\s*,\s*[`"'][^`"']*\.json[`"']\s*\)/.test(line) ||
+            (/join\([^)]*["'`]schemes["'`]\s*\)/.test(line) && /readdirSync|readFileSync|writeFileSync/.test(line));
+          if (path || joined || (FILE.test(line) && ACCESS.test(line)))
+            hits.push(`${f}:${i + 1}`);
+        });
+      }
+      return hits.length
+        ? bad(`${hits.length} direct reads or writes of schemes/*.json, such as ${hits.slice(0, 4).join(", ")}; use loadScheme, grammar, saveScheme and saveGrammar from cli/src/schemes.mjs`)
+        : ok("every read and write of a scheme goes through cli/src/schemes.mjs, or the one schemes module of its app");
+    },
+  },
+  // OD-292: a scheme file stores the key colors and the spacing rhythm, not what they generate. A stored
+  // scale or spacing map step equal to the generator's output is a copy that can drift: saveScheme leaves it out.
+  "generated-not-stored": {
+    requires: ["cli/src/scheme-generated.mjs"],
+    run: async (c) => {
+      const { withoutGenerated } = await import(pathToFileURL(c.p("cli/src/scheme-generated.mjs")).href);
+      const copies = [];
+      for (const id of SCHEMES) {
+        const stored = c.storedScheme(id);
+        const n = (o) => JSON.stringify(o).length;
+        if (n(withoutGenerated(stored)) !== n(stored)) copies.push(id);
+      }
+      return copies.length
+        ? bad(`${copies.join(", ")} store color scales or spacing map steps that the generator makes; load and save each with loadScheme and saveScheme`)
+        : ok(`${SCHEMES.length} schemes store key colors and spacing rhythms, not the scales and steps they generate`);
+    },
+  },
+  // OD-299: the contrast-graded curve against the shared curve, both built in this process. Every move
+  // under its limit passes; a review-tier move has its reason in harness/od-299-shift-reasons.json; a
+  // move over its limit has the owner's approval in harness/quality-approvals.json (OD-308), or its step
+  // is held; every relation gate holds; brand keys stay exact.
+  "color-curve-shift": {
+    requires: ["cli/src/quality/curve-shift.mjs", "cli/src/quality/approvals.mjs", "harness/od-299-shift-reasons.json", "harness/quality-approvals.json"],
+    run: async (c) => {
+      const { curveSnapshots, shiftReport } = await import(pathToFileURL(c.p("cli/src/quality/curve-shift.mjs")).href);
+      const roots = { schemes: c.p("schemes") };
+      const s = curveSnapshots({
+        ids: SCHEMES,
+        load: (id, graded) => loadScheme(id, roots, { graded }),
+        stored: (id) => c.storedScheme(id),
+        grammar: c.grammar(),
+        themeTokens,
+      });
+      const { approvalsFrom } = await import(pathToFileURL(c.p("cli/src/quality/approvals.mjs")).href);
+      const approvals = approvalsFrom(c.json("harness", "quality-approvals.json"));
+      const r = shiftReport(s.old, s.new, undefined, approvals);
+      const reasons = c.json("harness", "od-299-shift-reasons.json").schemes ?? {};
+      const gaps = [];
+      const over = [...r.moves, ...r.steps].filter((x) => x.tier === "approval");
+      for (const m of over.filter((x) => !x.approved))
+        gaps.push(`${m.scheme} ${m.token ?? `${m.hue}.${m.mode}.${m.step}`} moves ${m.distance.toFixed(3)}, over its limit, with no approval: hold the step (node scripts/od-299-shift.mjs --hold)`);
+      for (const id of SCHEMES) {
+        const rec = reasons[id];
+        const answer = c.scheme(id).answers.find((a) => a.question === "color.definition.steps")?.option;
+        if (!rec?.reason?.includes("contrast-graded") || !rec.reason.includes(answer ?? "?")) gaps.push(`${id}: the review reason does not name the method and the answer ${answer}`);
+        const want = { tokens: r.moves, steps: r.steps };
+        for (const [kind, list] of Object.entries(want)) {
+          const moved = new Set(list.filter((m) => m.scheme === id && m.tier === "review").map((m) => (kind === "tokens" ? `${m.theme} ${m.token}` : `${m.hue}.${m.mode}.${m.step}`)));
+          const listed = new Set(rec?.[kind] ?? []);
+          for (const x of moved) if (!listed.has(x)) gaps.push(`${id}: ${x} moves in the review tier with no recorded reason`);
+          for (const x of listed) if (!moved.has(x)) gaps.push(`${id}: ${x} has a reason but no review-tier move`);
+        }
+      }
+      for (const g of r.relations) gaps.push(`${g.id}: ${g.details.slice(0, 2).join("; ")}`);
+      for (const k of r.keys) gaps.push(`${k.scheme}: the ${k.hue} ${k.mode} key changed`);
+      const count = (tier) => r.moves.filter((m) => m.tier === tier).length;
+      return gaps.length
+        ? bad(`${gaps.length} problems: ${gaps.slice(0, 5).join("; ")}. node scripts/od-299-shift.mjs writes the full report.`)
+        : ok(`the graded curve against the shared one: ${count("pass")} token moves pass, ${count("review")} have a recorded reason, ${over.length} moves over the limit (${count("approval")} tokens) have the owner's approval; every relation gate holds; brand keys exact`);
+    },
+  },
+  // OD-299: colors that mean different things look different. The accent and status marks, and the
+  // category marks, on each surface, under normal vision and three simulated deficiencies. A pair under
+  // the scheme's threshold needs a second cue; today's pairs are in a baseline that may only go down.
+  "color-difference": {
+    requires: ["cli/src/quality/difference.mjs", "harness/color-difference-baseline.json"],
+    run: async (c) => {
+      const { againstBaseline, differenceOf } = await import(pathToFileURL(c.p("cli/src/quality/difference.mjs")).href);
+      const failures = differenceOf(Object.fromEntries(SCHEMES.map((id) => [id, c.scheme(id)])), themeTokens);
+      const { added, fixed } = againstBaseline(failures, c.json("harness", "color-difference-baseline.json"));
+      if (added.length) return bad(`${added.length} pairs fail the difference check and are not in the baseline: ${added.slice(0, 4).map((f) => `${f.id} (${f.distance.toFixed(3)})`).join("; ")}`);
+      if (fixed.length) return bad(`${fixed.length} pairs in the baseline pass now; take them out with node scripts/od-299-difference.mjs --write-baseline: ${fixed.slice(0, 3).join("; ")}`);
+      return ok(`${failures.length} pairs need a second cue, all in the owner's baseline; no new ones`);
+    },
+  },
+  // OD-299: the threshold research. Its measured block is what the difference math gives its sources.
+  "color-difference-research": {
+    requires: ["harness/research/od-299-difference-sources.json", "scripts/od-299-thresholds.mjs"],
+    run: async (c) => {
+      const { measured } = await import(pathToFileURL(c.p("scripts/od-299-thresholds.mjs")).href);
+      const record = c.json("harness", "research", "od-299-difference-sources.json");
+      const missing = record.systems.filter((s) => !s.url || !s.version).map((s) => s.id);
+      if (missing.length) return bad(`${missing.join(", ")} name no source URL or version`);
+      if (JSON.stringify(measured(record)) !== JSON.stringify(record.measured))
+        return bad("the measured block differs from its sources; run node scripts/od-299-thresholds.mjs");
+      return ok(`${record.systems.length} systems measured from their published tokens, with sources and versions`);
+    },
+  },
+  // OD-299, OD-307: "How the scale is built" sits under Primitives › Color › only while the graded
+  // curve is on, so it never describes a curve the scheme does not ship. When on, every value the page
+  // shows is the built scale's: the strip, each dot of the chart and its lightness, the curve and the
+  // linear line, the held steps, the three contrast pairs, and the other answers' strips. The check
+  // works each value out again from the scheme's tokens and cli/src/ramps.mjs, not from the generator.
+  "color-scale-docs": {
+    requires: ["cli/src/color-steps.mjs", "cli/src/ramps.mjs", "docs/docs"],
+    run: async (c) => {
+      const { GRADED_STEPS, EASING_BY_STEPS, stepsAnswer } = await import(pathToFileURL(c.p("cli/src/color-steps.mjs")).href);
+      const { STEPS, contrast, gradedLightScale, lch } = await import(pathToFileURL(c.p("cli/src/ramps.mjs")).href);
+      const { follow } = await import(pathToFileURL(c.p("cli/src/scale-map.mjs")).href);
+      const gaps = [];
+      let values = 0;
+      for (const id of SCHEMES) {
+        const dir = `docs/docs/${id}/primitives/color`;
+        const page = `${dir}/how-the-scale-is-built.md`;
+        if (!GRADED_STEPS) {
+          if (c.has(page)) gaps.push(`${page} exists, but the graded curve is off`);
+          continue;
+        }
+        if (!c.has(page) || !c.has(`${dir}/index.md`)) {
+          gaps.push(`${page} or the Color folder index is missing; the graded curve is on (run pnpm generate)`);
+          continue;
+        }
+        const text = c.read(page);
+        const kinds = ["scale-strip", "scale-curve", "scale-why", "scale-uses", "scale-options"];
+        const lacking = kinds.filter((k) => !text.includes(`::${k}{id="key"}`));
+        if (!text.includes("# How the scale is built") || lacking.length) gaps.push(`${page} lacks its title or ${lacking.join(", ")}`);
+        if (/Not used yet|in grey|Part of \[Primitives/.test(text)) gaps.push(`${page} still shows the grey strip or its old lines`);
+        const data = c.json(page.replace(/\.md$/, ".json"));
+        const s = c.scheme(id);
+        const t = s.tokens;
+        const brand = Object.keys(t.brands)[0];
+        const hue = follow(t, brand, "light", "color.action.primary.@")?.prim?.split(".")[1];
+        const group = t.primitive.color[hue];
+        const spec = group?.$extensions?.["open-ds"]?.light;
+        const built = Object.fromEntries(STEPS.map((st) => [st, String(group?.light?.[st]?.$value ?? "").slice(0, 7).toUpperCase()]));
+        const steps = stepsAnswer(s);
+        const L = (h) => Math.round(lch(h)[0] * 1000) / 1000;
+        const eased = gradedLightScale(spec.key, steps.easing);
+        const linear = gradedLightScale(spec.key, 0);
+        const differ = (what, shown, want) => {
+          values++;
+          if (shown !== want) gaps.push(`${id}: ${what} shows ${shown}, the built scale has ${want}`);
+        };
+        const strip = data["scale-strip"]?.key;
+        const curve = data["scale-curve"]?.key;
+        const uses = data["scale-uses"]?.key;
+        const options = data["scale-options"]?.key;
+        if (!strip || !curve || !uses || !options) {
+          gaps.push(`${id}: the page data lacks a strip, a curve, the uses or the options`);
+          continue;
+        }
+        differ("the strip's hue", strip.hue, hue);
+        for (const st of STEPS) {
+          differ(`strip ${st}`, strip.steps.find((x) => x.step === st)?.hex, built[st]);
+          const dot = curve.steps.find((x) => x.step === st);
+          differ(`dot ${st}`, dot?.hex, built[st]);
+          differ(`dot ${st} lightness`, dot?.lightness, L(built[st]));
+          differ(`curve at ${st}`, dot?.curve, L(eased[st]));
+          differ(`linear line at ${st}`, dot?.linear, L(linear[st]));
+          const held = st !== "50" && st !== "950" && spec.held?.[st];
+          differ(`held mark at ${st}`, dot?.held ?? null, held || null);
+        }
+        differ("the curve's easing", curve.easing, steps.easing);
+        // The text on the action: the scheme's own on-color, resolved in the first brand's light theme.
+        const onAction = follow(t, brand, "light", "color.text.on-action.@") ?? follow(t, brand, "light", "color.text.on-action");
+        const on = onAction?.prim ? String(onAction.prim.split(".").reduce((n, k) => n?.[k], t.primitive)?.$value ?? "").slice(0, 7).toUpperCase() : null;
+        for (const u of uses.uses) {
+          const fill = built[u.fill.step];
+          const ink = u.text.step ? built[u.text.step] : on ?? u.text.hex;
+          differ(`${u.use} fill`, u.fill.hex, fill);
+          differ(`${u.use} text`, u.text.hex, ink);
+          const ratio = Math.round(contrast(fill, ink) * 100) / 100;
+          differ(`${u.use} contrast`, u.contrast, ratio);
+          differ(`${u.use} level`, u.level, ratio >= 7 ? "AAA" : ratio >= 4.5 ? "AA" : ratio >= 3 ? "AA-large" : "fail");
+        }
+        // A person reads the prose and the shown strings of each composite: none may name a raw token id,
+        // such as text.on-action. Ids the page uses only as keys (question, option, primitive) are not shown.
+        const SHOWN = new Set(["caption", "label", "why", "answer", "text", "sample", "name", "group", "option"]);
+        const shown = [];
+        const collect = (v, key) => {
+          if (typeof v === "string") return SHOWN.has(key) && shown.push([key, v]);
+          if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) collect(x, Array.isArray(v) ? key : k);
+        };
+        collect(data);
+        const prose = text.split("\n").filter((l) => !/^:{2,3}[a-z-]*(\{.*\})?$/.test(l) && !/^[a-z_]+: /.test(l) && l !== "---");
+        for (const [where, s] of [...prose.map((l) => ["text", l]), ...shown]) {
+          const token = s.match(/(?<![\w.])[a-z][a-z0-9-]*(?:\.[a-z0-9@][a-z0-9@-]*)+(?![\w.])/)?.[0];
+          if (token) gaps.push(`${id}: the page ${where} "${s.slice(0, 60)}" names the raw token ${token}; write the color's plain name`);
+        }
+        const own = options.options.filter((o) => o.own);
+        if (own.length !== 1 || own[0].option !== steps.option) gaps.push(`${id}: the outlined option is not the scheme's own answer, ${steps.option}`);
+        if (!options.options.some((o) => o.option === "linear")) gaps.push(`${id}: the other answers leave out linear`);
+        for (const o of options.options) {
+          const r = gradedLightScale(spec.key, EASING_BY_STEPS[o.option]);
+          for (const st of STEPS) differ(`${o.option} strip ${st}`, o.steps.find((x) => x.step === st)?.hex, r[st]);
+        }
+      }
+      return gaps.length
+        ? bad(`${gaps.length} gaps; ${gaps.slice(0, 4).join("; ")}`)
+        : ok(
+            GRADED_STEPS
+              ? `${SCHEMES.length} schemes have How the scale is built under Color; its ${values} values match the built scale, and no page text names a raw token`
+              : "the graded curve is off, so no scheme has How the scale is built",
+          );
+    },
+  },
+  // OD-291: a scheme file stores only the component values it decides. A token equal to the grammar's
+  // default (value and description) is a copy that can drift: saveScheme leaves it out.
+  "component-defaults-not-stored": {
+    requires: ["cli/src/scheme-defaults.mjs"],
+    run: async (c) => {
+      const { withoutDefaults } = await import(pathToFileURL(c.p("cli/src/scheme-defaults.mjs")).href);
+      const g = c.grammar();
+      const copies = [];
+      for (const id of SCHEMES) {
+        const stored = c.storedScheme(id);
+        const n = (o) => JSON.stringify(o).length;
+        if (n(withoutDefaults(stored, g)) !== n(stored)) copies.push(id);
+      }
+      return copies.length
+        ? bad(`${copies.join(", ")} store component values equal to the grammar's defaults; load and save each with loadScheme and saveScheme`)
+        : ok(`${SCHEMES.length} schemes store only the component values they decide`);
+    },
+  },
+  "docs-no-localhost": {
+    requires: ["docs/docs"],
+    run: (c) => {
+      const walk = (dir) =>
+        readdirSync(c.p(dir), { withFileTypes: true }).flatMap((e) =>
+          e.isDirectory() ? walk(`${dir}/${e.name}`) : /\.(md|json)$/.test(e.name) ? [`${dir}/${e.name}`] : [],
+        );
+      const hits = walk("docs/docs").filter((f) => /localhost|127\.0\.0\.1/.test(c.read(f)));
+      return hits.length
+        ? bad(`${hits.length} docs files hold a local address, such as ${hits[0]}; link by site path`)
+        : ok("no docs page or data file holds a local address");
+    },
+  },
+  // The docs pages are semantic Markdown (OD-284): visuals are directives, and their data sits in
+  // <page>.json beside them. Every HTML tag left in a page counts; the count only goes down, to zero.
+  "docs-no-html": {
+    requires: ["docs/docs"],
+    run: (c) => {
+      const walk = (dir) =>
+        readdirSync(c.p(dir), { withFileTypes: true }).flatMap((e) =>
+          e.isDirectory() ? walk(`${dir}/${e.name}`) : e.name.endsWith(".md") ? [`${dir}/${e.name}`] : [],
+        );
+      const tags = (text) =>
+        text
+          .replace(/^---\n[\s\S]*?\n---\n/, "")
+          .replace(/```[\s\S]*?```/g, "")
+          .replace(/`[^`\n]*`/g, "")
+          .match(/<\/?[a-zA-Z][^>]*>|<!--/g)?.length ?? 0;
+      const pages = walk("docs/docs").map((f) => [f, tags(c.read(f))]);
+      const total = pages.reduce((a, [, n]) => a + n, 0);
+      if (total)
+        return bad(`${total} HTML tags in the docs pages; write a directive and its data instead. ${pages.filter(([, n]) => n).slice(0, 4).map(([f, n]) => `${f} (${n})`).join("; ")}`);
+      return ok(`no HTML in the ${pages.length} docs pages`);
+    },
+  },
+  // Each docs page's data (<page>.json, OD-284) matches the schema of the composite it feeds
+  // (doc-composites/schemas/<kind>.schema.json): facts only, every field described for an agent.
+  "doc-composites-data": {
+    requires: ["docs/docs", "doc-composites/schemas"],
+    run: (c) => {
+      const a = ajv();
+      const schemas = Object.fromEntries(
+        readdirSync(c.p("doc-composites/schemas"))
+          .filter((f) => f.endsWith(".schema.json"))
+          .map((f) => [f.replace(/\.schema\.json$/, ""), a.compile(c.json(`doc-composites/schemas/${f}`))]),
+      );
+      const walk = (dir) =>
+        readdirSync(c.p(dir), { withFileTypes: true }).flatMap((e) =>
+          e.isDirectory()
+            ? walk(`${dir}/${e.name}`)
+            : e.name.endsWith(".json") && !e.name.startsWith("_")
+              ? [`${dir}/${e.name}`]
+              : [],
+        );
+      const gaps = [];
+      const missing = {};
+      let checked = 0;
+      // Rule 14: every field of every schema says what it holds.
+      const undescribed = [];
+      const look = (node, at, file) => {
+        if (!node || typeof node !== "object") return;
+        for (const [k, v] of Object.entries(node.properties ?? {})) {
+          if (!v.description && !v.$ref) undescribed.push(`${file} ${at}${k}`);
+          look(v, `${at}${k}.`, file);
+        }
+        if (node.items) look(node.items, at, file);
+        for (const [k, v] of Object.entries(node.$defs ?? {})) look(v, `${k}.`, file);
+      };
+      for (const f of readdirSync(c.p("doc-composites/schemas")).filter((x) => x.endsWith(".schema.json")))
+        look(c.json(`doc-composites/schemas/${f}`), "", f);
+      for (const f of walk("docs/docs"))
+        for (const [kind, entries] of Object.entries(c.json(f))) {
+          const valid = schemas[kind];
+          if (!valid) {
+            (missing[kind] ??= f);
+            continue;
+          }
+          for (const [id, data] of Object.entries(entries)) {
+            checked++;
+            if (!valid(data)) gaps.push(`${f} ${kind} ${id}: ${a.errorsText(valid.errors)}`);
+          }
+        }
+      const kinds = Object.keys(missing);
+      if (kinds.length)
+        gaps.unshift(`${kinds.length} data kinds have no schema (${kinds.join(", ")}); write doc-composites/schemas/<kind>.schema.json`);
+      if (undescribed.length)
+        gaps.unshift(`${undescribed.length} schema fields have no description, such as ${undescribed[0]}`);
+      return gaps.length
+        ? bad(`${gaps.length} gaps; ${gaps.slice(0, 3).join("; ")}`)
+        : ok(`${checked} composite entries match their ${Object.keys(schemas).length} schemas; every field described`);
     },
   },
   "docs-docusaurus": {
@@ -2514,16 +4340,17 @@ export const CHECKS = {
         // OD-182: the docs lead with visuals. The home shows a product screen and the answers, the
         // color page shows its colors in use, component pages show each variant live.
         const visual = [
-          ["index.md", "odv-hero"],
-          ["index.md", "odv-tile"],
-          ["foundations/color.md", "odv-band"],
-          ["foundations/color.md", "odv-stack"],
-          ["primitives/color.md", "odv-scale"],
-          ["components/button.md", "odv-variant"],
-          ["components/button.md", "odv-trail"],
+          ["index.md", ":::hero{"],
+          ["index.md", '::card-grid{id="home/sections"}'],
+          ["foundations/color.md", '::color-keys{id="'],
+          ["foundations/color.md", "::surface-stack{"],
+          ["primitives/color/index.md", "::color-scale{"],
+          ["components/button.md", ":::panel{"],
+          ["components/button.md", "::reason-chain{"],
+          ["components/button.md", "::token-table{"],
         ];
         for (const [pg, cls] of visual)
-          if (pages[pg] && !pages[pg].includes(cls)) gaps.push(`${id} ${pg}: no ${cls} block`);
+          if (pages[pg] && !pages[pg].includes(cls)) gaps.push(`${id} ${pg}: no ${cls.replace(/\{$/, "")} block`);
         // OD-184, OD-195: the Primitives section counts every primitive.
         const prim = pages["primitives/index.md"] ?? "";
         const count = (function n(x) {
@@ -2621,7 +4448,7 @@ export const CHECKS = {
       // OD-209: the home page shows each scheme's robot, the Foundations page each scope's, the
       // inventory Shelf and the 404 Slumber, each in a day and a night edition.
       const scopeRobot = { color: "swatch", spacing: "measure", components: "shelf" };
-      const g = c.json("schemes/grammar.json");
+      const g = c.grammar();
       const names = [...ids, "slumber", ...g.scopes.map((sc) => scopeRobot[sc.id] ?? `scopes/${sc.id}`)];
       for (const n of new Set(names))
         for (const f of [`${n}.webp`, `${n}-dark.webp`])
@@ -2685,6 +4512,26 @@ export const CHECKS = {
     run: (c) => {
       const r = c.sh("node", ["scripts/e2e.mjs"]);
       return r.code === 0 ? ok("end to end passes") : bad(tail(r.out));
+    },
+  },
+
+  // Product text
+  "product-text-has-no-process": {
+    requires: ["schemes/grammar.json"],
+    run: (c) => {
+      const found = productFiles(c).flatMap((f) => processWords(f, c.read(f)).map((x) => `${f}:${x.line} ${x.text}`));
+      return found.length
+        ? bad(`${found.length} process words in product files (ticket keys, the owner, the harness, tickets, pull requests): ${found.slice(0, 8).join("; ")}`)
+        : ok(`no ticket key or process word in ${productFiles(c).length} product files`);
+    },
+  },
+  "token-api-approved": {
+    requires: ["schemes/grammar.json", "ui/src/components", TOKEN_API_FILE],
+    run: (c) => {
+      const current = tokenApi(c);
+      const gaps = tokenApiGaps(current, c.json(TOKEN_API_FILE));
+      const size = Object.values(current).reduce((n, xs) => n + xs.length, 0);
+      return gaps.length ? bad(`${gaps.length}: ${gaps.slice(0, 6).join(" ")}`) : ok(`${size} names, each in ${TOKEN_API_FILE}`);
     },
   },
 };

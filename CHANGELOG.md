@@ -4,6 +4,54 @@ All notable changes to this project are documented in this file.
 
 The format is based on Keep a Changelog, and this project uses semantic versioning.
 
+## [Unreleased]
+
+### Breaking
+
+- The gap colour behind a focus ring has one name in every component: `<component>-focus-ring-offset-color`. It replaces `*-focus-ring-offset`, `*-focus-ring-offset-focus` and `*/focus-ring/offset-color` in 31 component keys (OD-328). The values do not change. `--focus-ring-offset` stays the 2px gap.
+- A scheme ships `--icon-size-large` only when it answers two icon sizes; Brand expressive reads the new decision token `size.icon.large` (OD-326).
+- `open-ds compare --write-baseline` is now `--write-benchmark`, and it writes `harness/quality-benchmark.json` (OD-337). The file holds the last release's quality numbers, and the gate fails a number that gets worse.
+- Every scheme drops its 305 deprecated aliases (301 component keys, and `radius.container`, `border-width.focus`, `border-width.focus-offset` and `opacity.disabled`) and the opacity option that only `opacity.disabled` read. Read the token that each alias named in its `$deprecated` note.
+
+### Added
+
+- A semantic key can carry its own colour slot rule, `variant` (`{ step }` or `{ from, steps }`), in the shape of a `semantics.variants` item (OD-342). The decision engine reads it before the shared rule of the key's last part, and the token's rule and reason come from it. No key sets one yet.
+- A component key's default can name the fill it sits on, `on` (OD-342). Its token then carries `$extensions["open-ds"].on`, so the build picks its text by that fill's tone, and saving leaves out a stored token equal to it. No key sets one yet.
+- The harness check `grammar-defaults-hold` builds each scheme with only the grammar's component defaults (OD-342). A default that names its fill keeps its grammar pair's contrast, and a default reads a decision token. It lists the 14 defaults that no scheme takes (4 badge labels, 2 destructive menu labels, 5 invalid focus rings, 3 radii) in `harness/connections-baseline.json`, in the grammar scope, for the owner to decide (OD-351). The list holds 75 items.
+- One layer order in every scheme, so a menu opened in a dialog, a toast and a tooltip are never hidden (OD-324). Six decision tokens set it: `layer.sticky` (100), `layer.backdrop` (1000), `layer.modal` (1100), `layer.dropdown` (1200), `layer.toast` (1300) and `layer.tooltip` (1400). They read one shared z-index set that the loader adds to every scheme. Each floating component reads its own `--<component>-layer` key; dialogs, alert dialogs, sheets and drawers also read `--<component>-backdrop-layer`, and the sidebar and the data table header read the sticky layer. Tailwind gets the classes `z-sticky`, `z-backdrop`, `z-modal`, `z-dropdown`, `z-toast` and `z-tooltip`; its own `z-0` to `z-50` stay.
+- Agents find the layer order: `find_token` returns each `layer.*` token with its class (`z-modal`), and `get_context build` lists the six layers in its full answer (`section all`).
+- Two shape radii replace `radius.full` and `radius.999` (OD-286). `radius.round` (50%) makes a circle of a square: avatars, radio dots, thumbs and round buttons. `radius.pill` (`calc(infinity * 1px)`) makes a capsule of any box: tracks, progress, the scroll thumb and pill controls.
+- A usage rule for every foundation token in every scheme: 57 situations, each with what to use, what not to use, and why (OD-286).
+- Foundation pages show each token group as a sample, its tokens with their values, and its rules (OD-287).
+- `guide/contributing/adr/002-scoped-schemes.md`: the proposal for schemes split by scope (OD-288).
+
+### Changed
+
+- `harness/gaps-baseline.json` and `harness/reason-form-baseline.json` list their failures by name, not as counts per scheme (OD-344). `gaps-only-go-down` names 45 gaps and `reasons-say-why` names 532 values. Each check compares with its list: a new failure fails, and a listed failure that is fixed now fails until it is taken out. `node scripts/gaps.mjs --baseline` and `node scripts/reason-form.mjs --baseline` write the lists.
+- The Token map card shows a token's wait in one line: what it waits for, why, and who approved it, or "Not approved." (OD-343). The line shows under the card face and again in the open trace. Brand expressive's dark primary and multi-brand coral's primary show it today.
+- `grammar-defaults-hold` also runs `tokensResolve` on each scheme built with only the grammar's defaults (OD-342). A default that does not resolve in a scheme is a named gap, `default-resolves`, in the grammar scope. Every default resolves today, so the connections baseline gets no new item.
+- The decision engine measures each text pair against the scheme's text floor from its accessibility answer, not only the key's own floor (OD-341). Text is a pair the grammar floors at 4.5:1; muted text keeps AA, and icons, edges and marks keep 3:1. Accessible first's warning and success on the canvas and on content read 5.02–6.16:1 against 7:1, so the connections baseline lists four new gaps (61 in all).
+- A wait has one shape on any semantic token or theme pick, base or mode: `$extensions["open-ds"].waits` with `for`, `why` and `approved_by` (OD-343). It covers the token's connections and its rule. Only a wait that names `approved_by` lets a break pass; a wait without it is a listed failure. `for` says what the wait is for in plain words, and the scheme schema rejects a ticket key in it. The three waits on record now say "a brand decision: the primary moves away from the danger red, or danger may differ per brand"; none is approved.
+- The type gate checks every role against every role one step below it, the same pairs the token cards show (OD-339). It finds 10 more pairs that are less than one ratio step apart.
+- A colour slot rule or a measured rule that does not hold is a gap, unless the token has an approved wait (OD-340). Twelve rules break today.
+- `harness/connections-baseline.json` lists each gap by name (scheme, connection or rule, tokens), not as a count per connection (OD-344). A new gap fails, and a listed gap that holds now fails until it is taken out. Spacing, the component spacing map, elevation, motion and accessibility are strict: a gap there fails even when listed. The list holds 57 gaps today.
+- The tools offer only the keys a scheme's answers create: `find_token`, `get_context` and `get_key` leave out `icon/size-large` in a scheme with one icon size, and `get_key` says which answer creates it.
+- `get_key`, `why`, `get_context` and `find_token` name the token a key reads without its `@`, as the token map and `get_component` do: `size.icon`, not `size.icon.@`.
+- The display line height is 1.1 in Brand expressive and 1.2 in Multi-brand (it was 1.8).
+- The Figma kit writes both shape radii as 9999. Figma caps a corner at half the shorter side, so 9999 draws the pill and the circle.
+
+### Deprecated
+
+- `radius.container` and its CSS variable `--radius-container`: use `radius.surface` (`--radius-surface`). The old name keeps its value until the next minor release.
+
+### Removed
+
+- The semantic `radius.round` and its CSS variable `--radius-round`. Components read the primitive `radius.round` or `radius.pill`, by the shape they draw. In a created project, replace `var(--radius-round)` with `50%` for a circle, or with `calc(infinity * 1px)` for a capsule.
+
+### Upgrading a created project
+
+- `radius.round` and `radius.pill` are CSS values, not DTCG dimensions: DTCG has no dimension for `calc()` or a percentage. A tool that needs a number reads 9999 for both.
+
 ## [0.3.0] - 2026-11-05
 
 ### Added

@@ -6,6 +6,7 @@
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { SHADCN, SHADCN_SCALE } from "../cli/src/shadcn.mjs";
 import { stepFor } from "../cli/src/spacing-map.mjs";
+import { grammar, loadScheme, saveGrammar, saveScheme } from "../cli/src/schemes.mjs";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const UI = `${ROOT}ui/src/components/`;
@@ -18,9 +19,9 @@ const SCHEMES = [
 ];
 const dry = process.argv.includes("--dry");
 const read = (p) => readFileSync(ROOT + p, "utf8");
-const g = JSON.parse(read("schemes/grammar.json"));
+const g = grammar();
 const schemes = Object.fromEntries(
-  SCHEMES.map((id) => [id, JSON.parse(read(`schemes/${id}.json`))]),
+  SCHEMES.map((id) => [id, loadScheme(id)]),
 );
 const ref = schemes["dense-data"].tokens;
 
@@ -217,7 +218,7 @@ function map(util, comp) {
     if (m[1] === "-full")
       return {
         name: "radius",
-        sem: "radius.round",
+        sem: "radius.pill",
         out: (x) => `rounded-[var(${x})]`,
       };
     const v =
@@ -242,7 +243,7 @@ function map(util, comp) {
         fill: "icon",
         stroke: "icon",
         ring: "focus-ring",
-        "ring-offset": "focus-ring-offset",
+        "ring-offset": "focus-ring-offset-color",
         outline: "outline",
         placeholder: "placeholder",
       }[m[1]] ?? "border";
@@ -306,7 +307,7 @@ function byPrefix(u, sem) {
   if (pre === "ring-offset")
     return sem.startsWith("border-width")
       ? "focus-ring-offset-width"
-      : "focus-ring-offset";
+      : "focus-ring-offset-color";
   return sem
     .split(".")
     .filter((x) => x !== "@")
@@ -524,15 +525,8 @@ for (const f of files) {
   }
 }
 if (!dry) {
-  writeFileSync(
-    ROOT + "schemes/grammar.json",
-    JSON.stringify(g, null, 2) + "\n",
-  );
-  for (const [id, s] of Object.entries(schemes))
-    writeFileSync(
-      ROOT + `schemes/${id}.json`,
-      JSON.stringify(s, null, 2) + "\n",
-    );
+  saveGrammar(g);
+  for (const s of Object.values(schemes)) saveScheme(s);
 }
 const fixed = [...new Set(report.fixed)];
 console.log(

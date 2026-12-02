@@ -3,9 +3,8 @@
 // its scheme.json instead (cli/templates/project/stories/guide/guide-data.ts). open-ds create copies guide.tsx and the guide stories, never this file..
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useContext, useEffect, useState } from "react";
-import grammar from "../../../schemes/grammar.json";
 import { NO_CHOICE, SchemeContext } from "../../src/scheme-context";
-import { SCHEMES } from "../../src/schemes";
+import { grammar, SCHEMES } from "../../src/schemes";
 
 /** The scheme on <html>, which the story decorator writes; docs pages render outside the decorator. */
 function useHtmlScheme() {
@@ -26,10 +25,10 @@ function useHtmlScheme() {
   return state;
 }
 
-/** This Storybook shows every Open DS scheme, so its introduction first says what Open DS is (OD-216). */
+/** This Storybook shows every Open DS scheme, so its introduction first says what Open DS is. */
 export const ABOUT_OPEN_DS: { schemes: number } | null = { schemes: Object.keys(SCHEMES).length };
 
-/** The guide's data, the same shape in this Storybook and in a created project's (OD-223). */
+/** The guide's data, the same shape in this Storybook and in a created project's. */
 export function useGuideData(): { scheme: any; grammar: any; key: string; brand: string; mode: "light" | "dark" } {
   const ctx = useContext(SchemeContext);
   const html = useHtmlScheme();

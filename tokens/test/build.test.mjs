@@ -3,18 +3,21 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { SHADCN } from "../build.mjs";
+import { grammar, loadScheme } from "../../cli/src/schemes.mjs";
+import { keysOf } from "../../cli/src/scheme-defaults.mjs";
 
 const here = join(import.meta.dirname, "..");
 const root = join(here, "..");
 const read = (...p) => readFileSync(join(here, "dist", ...p), "utf8");
 const index = JSON.parse(read("index.json"));
-const keys = JSON.parse(readFileSync(join(root, "schemes", "grammar.json"), "utf8")).component_keys.map(
-  (k) =>
-    `--${k.id
-      .split("/")
-      .filter((p) => p !== "@")
-      .join("-")}:`,
-);
+const g = grammar();
+const cssName = (k) =>
+  `--${k.id
+    .split("/")
+    .filter((p) => p !== "@")
+    .join("-")}:`;
+// The keys a scheme ships: every grammar key its answers create.
+const keysIn = (id) => keysOf(g, loadScheme(id)).map(cssName);
 
 test("all five schemes are built", () => {
   assert.deepEqual(index.schemes.map((s) => s.id).sort(), [
@@ -41,13 +44,32 @@ test("every scheme ships light and dark for every brand", () => {
   }
 });
 
-test("every theme block defines every component key", () => {
+test("every theme block defines every component key its answers create, and no other", () => {
   for (const s of index.schemes) {
+    const keys = keysIn(s.id);
+    const absent = g.component_keys.map(cssName).filter((k) => !keys.includes(k));
     const blocks = read(s.id, "tokens.css")
       .split(/\n}\n/)
       .filter((b) => b.includes("{"));
     assert.equal(blocks.length, s.themes.length, `${s.id} has one block per theme`);
-    for (const block of blocks) for (const k of keys) assert.ok(block.includes(k), `${s.id} misses ${k}`);
+    for (const block of blocks) {
+      for (const k of keys) assert.ok(block.includes(k), `${s.id} misses ${k}`);
+      for (const k of absent) assert.ok(!block.includes(k), `${s.id} ships ${k}, which its answers do not create`);
+    }
+  }
+});
+
+test("a key an answer creates ships only where the scheme gives that answer", () => {
+  const created = g.component_keys.filter((k) => k.created_by);
+  assert.ok(created.length, "the grammar has a key that an answer creates");
+  for (const k of created) {
+    const name = cssName(k);
+    for (const s of index.schemes) {
+      const answer = loadScheme(s.id).answers.find((a) => a.question === k.created_by.question)?.option;
+      const css = read(s.id, "tokens.css");
+      if (k.created_by.options.includes(answer)) assert.ok(css.includes(name), `${s.id} answers ${answer} but misses ${name}`);
+      else assert.ok(!css.includes(name), `${s.id} answers ${answer} but ships ${name}`);
+    }
   }
 });
 
@@ -127,7 +149,7 @@ test("only semantic and component keys ship as CSS variables, with primitives an
 
 test("each theme decides its own base: primitives are steps only, themes and semantics share paths", () => {
   for (const s of index.schemes) {
-    const scheme = JSON.parse(readFileSync(join(root, "schemes", `${s.id}.json`), "utf8"));
+    const scheme = loadScheme(s.id);
     for (const [hue, group] of Object.entries(scheme.tokens.primitive.color))
       assert.ok(!group["@"], `${s.id}: color.${hue} has a base; bases belong to themes`);
     for (const [id, b] of Object.entries(scheme.tokens.brands)) {
@@ -137,5 +159,17 @@ test("each theme decides its own base: primitives are steps only, themes and sem
       assert.ok(dark["@"] && dark.hover, `${s.id} ${id}: dark action.primary has @ and hover`);
     }
     assert.equal(scheme.tokens.semantic.color.action.primary["@"].$value, "{theme.color.action.primary.@}");
+  }
+});
+
+test("every scheme ships the same layer order, and Tailwind gets a z-* class for each layer", () => {
+  const layers = { sticky: 100, backdrop: 1000, modal: 1100, dropdown: 1200, toast: 1300, tooltip: 1400 };
+  for (const s of index.schemes) {
+    const css = read(s.id, "tokens.css");
+    for (const [name, value] of Object.entries(layers)) assert.ok(css.includes(`--layer-${name}: ${value};`), `${s.id}: --layer-${name}`);
+    // The primitive steps resolve to values and never ship.
+    assert.ok(!css.includes("--z-index-"), `${s.id}: a z-index primitive ships in tokens.css`);
+    const theme = read(s.id, "shadcn.css");
+    for (const name of Object.keys(layers)) assert.ok(theme.includes(`--z-index-${name}: var(--layer-${name});`), `${s.id}: z-${name}`);
   }
 });

@@ -88,7 +88,7 @@ function ComboboxInput({
 function ComboboxContent({
   className,
   side = "bottom",
-  sideOffset = 0, // the gap is overlay/offset, a margin on the side it opens to (OD-243)
+  sideOffset = 0, // the gap is overlay/offset, a margin on the side it opens to
   align = "start",
   alignOffset = 0,
   anchor,
@@ -103,13 +103,13 @@ function ComboboxContent({
         align={align}
         alignOffset={alignOffset}
         anchor={anchor}
-        className="isolate z-50"
+        className="isolate z-[var(--combobox-layer)]"
       >
         <ComboboxPrimitive.Popup
           data-slot="combobox-content"
           data-chips={!!anchor}
           className={cn(
-            "data-[side=bottom]:mt-[var(--overlay-offset)] data-[side=top]:mb-[var(--overlay-offset)] data-[side=left]:mr-[var(--overlay-offset)] data-[side=right]:ml-[var(--overlay-offset)] group/combobox-content relative max-h-96 w-(--anchor-width) max-w-(--available-width) min-w-[calc(var(--anchor-width)+--spacing(7))] origin-(--transform-origin) overflow-hidden rounded-[var(--combobox-content-radius)] bg-[color:var(--combobox-content-background)] text-[color:var(--combobox-content-label)] shadow-[var(--combobox-content-shadow)] border-[length:var(--combobox-content-border-width)] border-[color:var(--combobox-content-border)] data-[chips=true]:min-w-(--anchor-width) data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 *:data-[slot=input-group]:m-[var(--combobox-input-margin)] *:data-[slot=input-group]:mb-0 *:data-[slot=input-group]:h-[var(--combobox-input-height)] *:data-[slot=input-group]:border-[color:var(--combobox-input-border)] *:data-[slot=input-group]:bg-[color:var(--combobox-input-background)] *:data-[slot=input-group]:shadow-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 duration-[var(--transition-panels-duration)]",
+            "data-[side=bottom]:mt-[var(--overlay-offset)] data-[side=top]:mb-[var(--overlay-offset)] data-[side=left]:mr-[var(--overlay-offset)] data-[side=right]:ml-[var(--overlay-offset)] group/combobox-content relative max-h-96 w-(--anchor-width) max-w-(--available-width) min-w-[calc(var(--anchor-width)+--spacing(7))] origin-(--transform-origin) overflow-hidden rounded-[var(--combobox-content-radius)] bg-[color:var(--combobox-content-background)] text-[color:var(--combobox-content-label)] shadow-[var(--combobox-content-shadow)] border-[length:var(--combobox-content-border-width)] border-[color:var(--combobox-content-border)] data-[chips=true]:min-w-(--anchor-width) data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 *:data-[slot=input-group]:m-[var(--combobox-input-margin)] *:data-[slot=input-group]:mb-0 *:data-[slot=input-group]:h-[var(--combobox-input-height)] *:data-[slot=input-group]:border-[color:var(--combobox-input-border)] *:data-[slot=input-group]:bg-[color:var(--combobox-input-background)] *:data-[slot=input-group]:shadow-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 duration-[var(--transition-panels-duration)] data-open:ease-[var(--transition-enter-easing)] data-closed:ease-[var(--transition-exit-easing)] data-closed:duration-[var(--transition-exit-duration)]",
             className,
           )}
           {...props}
@@ -137,7 +137,7 @@ function ComboboxItem({ className, children, ...props }: ComboboxPrimitive.Item.
     <ComboboxPrimitive.Item
       data-slot="combobox-item"
       className={cn(
-        "relative flex w-full cursor-default items-center gap-[var(--combobox-item-gap)] rounded-[var(--combobox-item-radius)] py-[var(--combobox-item-padding-y)] pr-[var(--combobox-item-padding-right)] pl-[var(--combobox-item-padding-left)] text-[length:var(--combobox-item-font-size)]/[var(--combobox-item-line-height)] outline-hidden select-none data-highlighted:bg-[color:var(--combobox-item-background-highlight)] data-highlighted:text-[color:var(--combobox-item-label-highlight)] data-[disabled]:pointer-events-none data-[disabled]:opacity-[var(--combobox-item-disabled-opacity-disabled)] [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-[var(--combobox-item-icon-size)]",
+        "relative flex w-full cursor-default items-center gap-[var(--combobox-item-gap)] rounded-[var(--combobox-item-radius)] py-[var(--combobox-item-padding-y)] pr-[var(--combobox-item-padding-right)] pl-[var(--combobox-item-padding-left)] text-[length:var(--combobox-item-font-size)]/[var(--combobox-item-line-height)] outline-hidden select-none data-highlighted:bg-[color:var(--combobox-item-background-highlight)] data-highlighted:text-[color:var(--combobox-item-label-highlight)] data-[disabled]:pointer-events-none data-[disabled]:text-[color:var(--combobox-item-disabled-label)] data-[disabled]:[&_svg]:text-[color:var(--combobox-item-disabled-label)]! [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-[var(--combobox-item-icon-size)]",
         className,
       )}
       {...props}
@@ -210,7 +210,7 @@ function ComboboxChips({
     <ComboboxPrimitive.Chips
       data-slot="combobox-chips"
       className={cn(
-        "flex min-h-9 flex-wrap items-center gap-[var(--combobox-chips-gap)] rounded-[var(--combobox-chips-radius)] border-[length:var(--combobox-chips-border-width)] border-[color:var(--combobox-chips-border)] bg-transparent bg-clip-padding px-[var(--combobox-chips-padding-x)] py-[var(--combobox-chips-padding-y)] text-[length:var(--combobox-chips-font-size)]/[var(--combobox-chips-line-height)] shadow-[var(--combobox-chips-shadow)] transition-[color,box-shadow] focus-within:border-[color:var(--combobox-chips-border-focus)] focus-within:ring-[length:var(--combobox-chips-focus-width)] focus-within:ring-offset-[length:var(--combobox-chips-focus-offset)] focus-within:ring-offset-[color:var(--combobox-chips-focus-ring-offset)] focus-within:ring-[color:var(--combobox-chips-focus-ring-highlight)] has-aria-invalid:border-[color:var(--combobox-chips-border-invalid)] has-aria-invalid:ring-[length:var(--combobox-chips-halo-width-invalid)] has-aria-invalid:ring-[color:var(--combobox-chips-focus-ring-invalid)] has-data-[slot=combobox-chip]:px-[var(--combobox-chips-padding-x-2)]",
+        "flex min-h-9 flex-wrap items-center gap-[var(--combobox-chips-gap)] rounded-[var(--combobox-chips-radius)] border-[length:var(--combobox-chips-border-width)] border-[color:var(--combobox-chips-border)] bg-transparent bg-clip-padding px-[var(--combobox-chips-padding-x)] py-[var(--combobox-chips-padding-y)] text-[length:var(--combobox-chips-font-size)]/[var(--combobox-chips-line-height)] shadow-[var(--combobox-chips-shadow)] transition-[color,box-shadow] focus-within:border-[color:var(--combobox-chips-border-focus)] focus-within:ring-[length:var(--combobox-chips-focus-width)] focus-within:ring-offset-[length:var(--combobox-chips-focus-offset)] focus-within:ring-offset-[color:var(--combobox-chips-focus-ring-offset-color)] focus-within:ring-[color:var(--combobox-chips-focus-ring-highlight)] has-aria-invalid:border-[color:var(--combobox-chips-border-invalid)] has-aria-invalid:ring-[length:var(--combobox-chips-halo-width-invalid)] has-aria-invalid:ring-[color:var(--combobox-chips-focus-ring-invalid)] has-data-[slot=combobox-chip]:px-[var(--combobox-chips-padding-x-2)]",
         className,
       )}
       {...props}
@@ -230,7 +230,7 @@ function ComboboxChip({
     <ComboboxPrimitive.Chip
       data-slot="combobox-chip"
       className={cn(
-        "flex h-[calc(--spacing(5.5))] w-fit items-center justify-center gap-[var(--combobox-chip-gap)] rounded-[var(--combobox-chip-radius)] bg-[color:var(--combobox-chip-background)] px-[var(--combobox-chip-padding-x)] text-[length:var(--combobox-chip-font-size)]/[var(--combobox-chip-line-height)] [font-weight:var(--combobox-chip-font-weight)] whitespace-nowrap text-[color:var(--combobox-chip-label)] has-disabled:pointer-events-none has-disabled:cursor-not-allowed has-disabled:opacity-[var(--combobox-chip-disabled-opacity)] has-data-[slot=combobox-chip-remove]:pr-0",
+        "flex h-[calc(--spacing(5.5))] w-fit items-center justify-center gap-[var(--combobox-chip-gap)] rounded-[var(--combobox-chip-radius)] bg-[color:var(--combobox-chip-background)] px-[var(--combobox-chip-padding-x)] text-[length:var(--combobox-chip-font-size)]/[var(--combobox-chip-line-height)] [font-weight:var(--combobox-chip-font-weight)] whitespace-nowrap text-[color:var(--combobox-chip-label)] has-disabled:pointer-events-none has-disabled:cursor-not-allowed has-disabled:bg-[color:var(--combobox-chip-disabled-background)] has-disabled:text-[color:var(--combobox-chip-disabled-label)] has-data-[slot=combobox-chip-remove]:pr-0",
         className,
       )}
       {...props}

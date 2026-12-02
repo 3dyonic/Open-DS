@@ -10,8 +10,12 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { agentsMd, skillSection } from "./agents.mjs";
-import { componentsFor, packagesFor, withImports } from "./components.mjs";
-import { createProject } from "./create.mjs";
+import { build } from "./build.mjs";
+import { traceScheme, traceText, traceToken, untraced, weakReasons } from "./trace.mjs";
+import { baseCss, componentsFor, packagesFor, withImports } from "./components.mjs";
+import { createFromFolder, createProject } from "./create.mjs";
+import { buildProject, isOverlayProject, PROJECT_FILES, projectScheme, readLock } from "./project.mjs";
+import { compositeComponents, compositePackages, docSiteFiles } from "./doc-site.mjs";
 import { docsLlms, docsPages } from "./docs.mjs";
 import {
   assetRoots,
@@ -41,8 +45,9 @@ const HELP = `open-ds: deploy an Open DS scheme as a full design system.
   open-ds component <scheme> <id>      what a component and each variant are for, and how this scheme
                                        uses each one (or does not), with its rules
   open-ds check [dir] [--scheme <id>]  check UI code against the scheme: raw colors and sizes, components it
-                                       does not carry, variants it does not use, and a context/ that no
-                                       longer matches the scheme; exits 1 when it finds any
+                                       does not carry, variants it does not use, button labels too long
+                                       for one line, and a context/ that no longer matches the scheme;
+                                       exits 1 when it finds any
   open-ds copy <scheme> <kind> <text>  check a label or message against the voice; kind: button, error,
                                        success, empty, confirm or hint
   open-ds change <scheme> <question-id> <option>
@@ -60,11 +65,42 @@ const HELP = `open-ds: deploy an Open DS scheme as a full design system.
   open-ds gaps <scheme> [<component>] where the decision trace breaks, by kind: keys that hide their
                                        part or state, wrong or borrowed links, a semantic with two
                                        jobs, rules not written, picks with no reason (the gap ledger)
+  open-ds build [--dir .] [--strict]  in a project: join the source and overlay.json, check the result,
+                                       write build/scheme.json and open-ds.lock, and list what the changed
+                                       answers ask you to review; --strict exits 1 while any item is open
+  open-ds upgrade [--dir .] [--keep <id>|all] [--take <id>|all] [--accept] [--from-package <version>]
+                                       in a project: move the source to the installed version; compare the
+                                       old source, the new source and overlay.json; ask on a conflict; run
+                                       the migrations on the overlay; in an older project, write the
+                                       differences from scheme.json as an overlay
+  open-ds build [<scheme>] [--out build/schemes]
+                                       fill each scheme's defaults, color scales and spacing map; check
+                                       it against the schema and its rules (links, contrast, grid); write
+                                       it with its sha256 hash; when a rule fails, writes nothing and exits 1
+  open-ds compare --base <ref> [--candidate <ref>] [--out build/quality] [--params <file.json>] [--write-benchmark]
+                                       measure a scheme change against a base ref (origin/master):
+                                       traceability, derived values, invariants, blast radius,
+                                       accessibility, motion, repetition, size, color shift, color
+                                       relations, scale curves and component pairs; writes scorecard.json,
+                                       scorecard.md and component-pairs.md (the pairs to review);
+                                       the candidate defaults to the working tree;
+                                       exits 1 when a gated criterion moves the wrong way
+  open-ds trace <scheme> [<token>] [--weak]
+                                       how each value reaches the answers that decide it: a theme
+                                       pick, its own or its group's reason, a usage rule or a grammar
+                                       trace rule; with no token, the values no decision reaches yet;
+                                       --weak: the values whose reason does not explain them
   open-ds token <scheme> <words>       the tokens and component keys that fit an intent
   open-ds fit <words>                  rank the schemes against a product description
   open-ds create <dir> --scheme <id> [--brand <id>]
                                        write a full design system project: Style Dictionary tokens,
                                        components, Storybook, Docusaurus docs, agent files and CI
+  open-ds create <dir> --from <folder> [--brand <id>]
+                                       the same, from a package folder: its overlay on the installed
+                                       source; the lockfile's hashes are checked first
+  open-ds export [<scheme>] [--dir .] --out <folder>
+                                       write a package folder: manifest.json, overlay.json, open-ds.lock
+                                       and build/scheme.json; from a project, or from a scheme as it ships
   open-ds init <scheme> [--dir .] [--brand <id>] [--docs]
                                        copy tokens, components, AGENTS.md and the agent skill;
                                        --docs also writes the design system's docs pages to docs/
@@ -72,6 +108,8 @@ const HELP = `open-ds: deploy an Open DS scheme as a full design system.
   open-ds mcp [--http] [--port 8787] [--host 127.0.0.1]
                                        the Open DS MCP server: stdio for a local agent, or
                                        Streamable HTTP at /mcp (read-only, no authentication yet)
+
+In a project, "." in place of <scheme> reads the project's build/scheme.json: open-ds why . <id>.
 
 Add --json to list, show, why, when, context, component, scales, spacing, decisions, gaps, anatomy, check, copy, change, token and fit for machine-readable output.`;
 
@@ -113,6 +151,20 @@ function componentSource(roots, name) {
   );
 }
 
+// How a team registers the docs' composites in its own Docusaurus site.
+const DOC_SITE_README = `# The docs' composites
+
+The pages in docs/ draw their visuals with directives, such as \`::token-table{component="field"}\`.
+Each directive's data sits in the page's JSON file beside it. Register these files in your Docusaurus config:
+
+1. Add \`remark/composites.mjs\` to the docs plugin's \`remarkPlugins\`.
+2. Copy \`theme/MDXComponents.tsx\` to \`src/theme/MDXComponents.tsx\`, and point its imports at \`docs/_open-ds/composites\`.
+3. Add \`css/tailwind.css\` to \`customCss\`, and add \`@tailwindcss/postcss\` to PostCSS.
+4. Install \`unist-util-visit\`, \`tailwindcss\` and \`@tailwindcss/postcss\`.
+
+The composites import the components from src/components/ui.
+`;
+
 /** Copies a scheme into a project. Returns what it wrote. */
 export function deploy(
   schemeId,
@@ -147,7 +199,7 @@ export function deploy(
     readFileSync(join(tokenDir, "tokens.css"), "utf8"),
     readFileSync(join(tokenDir, "theme.css"), "utf8"),
     readFileSync(join(tokenDir, "shadcn.css"), "utf8"),
-    readFileSync(join(roots.ui, "styles.css"), "utf8"),
+    baseCss(roots.ui),
   ].join("\n");
   write(dir, "src/styles/open-ds.css", css, files);
   for (const lib of readdirSync(join(roots.ui, "lib")))
@@ -157,10 +209,17 @@ export function deploy(
       readFileSync(join(roots.ui, "lib", lib), "utf8"),
       files,
     );
-  // The scheme's inventory, plus the components those import.
+  // The scheme's inventory, plus the components those import. With the docs, also the components
+  // the docs' composites draw with.
   const components = componentsFor(scheme, roots);
-  const packages = packagesFor(components, roots);
-  for (const name of components)
+  const written = docs
+    ? withImports([...new Set([...components, ...compositeComponents(roots)])], roots)
+    : components;
+  const packages = {
+    ...packagesFor(written, roots),
+    ...(docs && compositePackages(roots)),
+  };
+  for (const name of written)
     write(
       dir,
       `src/components/ui/${name}.tsx`,
@@ -214,6 +273,15 @@ export function deploy(
     for (const [rel, text] of Object.entries(pages))
       write(dir, `docs/${rel}`, text, files);
     write(dir, "docs/llms.txt", docsLlms(scheme, pages), files);
+    // The pages' directives become composites through a remark plugin. docs/_open-ds holds it, the
+    // composites, the MDX component map and a Tailwind entry; Docusaurus does not read _ folders as pages.
+    // The README there says how to register them.
+    const site = docSiteFiles(roots, {
+      components: withImports(compositeComponents(roots), roots),
+    });
+    for (const [rel, text] of Object.entries(site))
+      write(dir, `docs/_open-ds/${rel}`, text, files);
+    write(dir, "docs/_open-ds/README.md", DOC_SITE_README, files);
   }
   const record = {
     $comment:
@@ -277,6 +345,59 @@ export function addComponent(name, dir, roots = assetRoots()) {
   return record;
 }
 
+/** A scheme by id, or the project's built scheme for ".": every reader in a project reads build/scheme.json. */
+function schemeOf(id, dir = process.cwd()) {
+  if (id !== ".") return loadScheme(id);
+  const scheme = projectScheme(dir);
+  if (!scheme)
+    throw new Error(
+      `"." reads a project's ${PROJECT_FILES.built}, and ${dir} has no ${PROJECT_FILES.overlay} and ${PROJECT_FILES.lock}. Name a scheme instead.`,
+    );
+  return scheme;
+}
+
+/** The open review items, grouped by answer. */
+function printReview(review) {
+  for (const group of review.groups) {
+    const open = group.items.filter((i) => i.open);
+    if (!open.length) continue;
+    console.log(`${group.answer}${group.to ? `: ${group.from} → ${group.to}` : ""} (${open.length} open)`);
+    for (const i of open) console.log(`  ${i.id}  ${i.what}`);
+  }
+}
+
+/** What an upgrade did, or what stops it. */
+function printUpgrade(r) {
+  if (r.status === "current") return console.log(`The source is current (${r.to}). Nothing to upgrade.`);
+  console.log(`Source ${r.from} → ${r.to}. Scopes the source changed: ${r.scopes.join(", ") || "none"}.`);
+  if (r.migrations.length) console.log(`Migrations run on ${PROJECT_FILES.overlay}: ${r.migrations.join(", ")}.`);
+  if (r.carried || r.notCarried.length) console.log(`Carried ${r.carried} differences from scheme.json into ${PROJECT_FILES.overlay}.`);
+  for (const n of r.notCarried) console.log(`  not carried: ${n}`);
+  for (const k of r.kept) console.log(`  kept yours: ${k}`);
+  for (const k of r.taken) console.log(`  took the source: ${k}`);
+  if (r.status === "conflicts") {
+    for (const c of r.conflicts)
+      console.log(`✗ ${c.key}\n    yours:      ${JSON.stringify(c.mine)}\n    old source: ${JSON.stringify(c.old)}\n    new source: ${JSON.stringify(c.new)}`);
+    return console.log(
+      `${r.conflicts.length} conflicts; nothing written. For each, run again with --keep <id> (yours stays) or --take <id> (the new source's value applies). --keep all and --take all decide every one.`,
+    );
+  }
+  if (r.status === "opt-in")
+    return console.log(`This scheme has its own id, so its upgrades are opt in. Nothing written. To take these changes, run: open-ds upgrade --accept`);
+  if (r.status === "build-failed") {
+    for (const f of [...r.build.problems, ...r.build.results.flatMap((x) => x.findings)].slice(0, 20)) console.log(`✗ ${f}`);
+    return console.log(`The upgraded scheme fails its checks; nothing written. Fix ${PROJECT_FILES.overlay} or decide the entries above, then run upgrade again.`);
+  }
+  console.log(`Wrote ${PROJECT_FILES.overlay}, ${PROJECT_FILES.built} and ${PROJECT_FILES.lock}.`);
+  if (r.carried) console.log(`scheme.json stays for the files that still read it. Point them at ${PROJECT_FILES.built}, then delete it.`);
+  printReview(r.build.review);
+  console.log(
+    r.build.review.open
+      ? `${r.build.review.open} review items are open. Edit each in ${PROJECT_FILES.overlay}, or add its id to "reviewed".`
+      : "No review items are open.",
+  );
+}
+
 function printWhy(node, depth = 0) {
   const lead = depth === 0 ? "" : `${"  ".repeat(depth)}because: `;
   console.log(`${lead}${node.text} ${node.answer}. ${node.why}`);
@@ -314,6 +435,125 @@ export async function run(argv) {
       await runStdio();
       await new Promise(() => {});
     }
+    if (cmd === "build" && !args.includes("--out") && isOverlayProject(resolve(flag(args, "--dir", ".")))) {
+      // In a project: the source plus overlay.json, checked, into build/scheme.json and open-ds.lock.
+      const r = buildProject(resolve(flag(args, "--dir", ".")));
+      const findings = [...r.problems, ...r.results.flatMap((x) => x.findings)];
+      const blocked = args.includes("--strict") && r.ok && r.review.open > 0;
+      out({ ok: r.ok && !blocked, problems: r.problems, results: r.results, review: r.review, written: r.written }, () => {
+        for (const f of findings.slice(0, 20)) console.log(`✗ ${f}`);
+        if (!r.ok) return console.log(`${findings.length} problems; nothing written. Fix ${PROJECT_FILES.overlay}, then run: open-ds build`);
+        console.log(`Built ${PROJECT_FILES.built} (${r.scheme.id}) and ${PROJECT_FILES.lock}.`);
+        printReview(r.review);
+        console.log(
+          r.review.open
+            ? `${r.review.open} review items are open. Edit each in ${PROJECT_FILES.overlay}, or add its id to "reviewed".${blocked ? " --strict: exit 1." : ""}`
+            : "No review items are open.",
+        );
+      });
+      return r.ok && !blocked ? 0 : 1;
+    }
+    if (cmd === "export") {
+      const { exportPackage } = await import("./package-folder.mjs");
+      const outDir = flag(args, "--out");
+      if (!outDir) throw new Error("export needs a folder to write: --out <folder>.");
+      const [schemeId] = args.filter((a, i) => !a.startsWith("--") && !args[i - 1]?.startsWith("--"));
+      const written = exportPackage({ schemeId, dir: resolve(flag(args, "--dir", ".")), out: resolve(outDir) });
+      out({ out: resolve(outDir), files: written }, () =>
+        console.log(`Wrote the package folder ${outDir}: ${written.join(", ")}. Make a project from it: open-ds create <dir> --from ${outDir}`),
+      );
+      return 0;
+    }
+    if (cmd === "upgrade") {
+      const { upgradeProject } = await import("./upgrade.mjs");
+      const choices = (name) => args.flatMap((a, i) => (a === name && args[i + 1] ? [args[i + 1]] : []));
+      const keep = new Set(choices("--keep"));
+      const take = new Set(choices("--take"));
+      const decide = (key) =>
+        keep.has(key) ? "keep" : take.has(key) ? "take" : keep.has("all") ? "keep" : take.has("all") ? "take" : undefined;
+      const r = upgradeProject(resolve(flag(args, "--dir", ".")), {
+        decide,
+        accept: args.includes("--accept"),
+        fromPackage: flag(args, "--from-package", undefined),
+      });
+      out(r, () => printUpgrade(r));
+      return r.status === "upgraded" || r.status === "current" ? 0 : 1;
+    }
+    if (cmd === "build") {
+      const dir = resolve(flag(args, "--out", "build/schemes"));
+      const ids = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--out");
+      const r = build({ ids, out: dir });
+      out(r, () => {
+        for (const b of r.built)
+          for (const x of b.results)
+            console.log(`${x.findings.length ? "✗" : "✓"} ${b.id}: ${x.rule}${x.findings.length ? ` (${x.findings.length})` : ""}`);
+        const broken = r.built.flatMap((b) => b.results.flatMap((x) => x.findings));
+        for (const f of broken.slice(0, 20)) console.log(`  ${f}`);
+        console.log(r.ok ? `Built ${r.built.length} schemes into ${r.out}.` : `${broken.length} rule failures; nothing written.`);
+      });
+      return r.ok ? 0 : 1;
+    }
+    if (cmd === "compare") {
+      // Loaded on demand: it spawns git and node, which no other command needs.
+      const { compareRefs, repoRoot } = await import("./quality/compare.mjs");
+      const { paramsFrom } = await import("./quality/params.mjs");
+      const paramsFile = flag(args, "--params", null);
+      const r = compareRefs({
+        repo: repoRoot(process.cwd()),
+        base: flag(args, "--base", null),
+        candidate: flag(args, "--candidate", null),
+        out: flag(args, "--out", "build/quality"),
+        writeBenchmark: args.includes("--write-benchmark"),
+        css: !args.includes("--no-css"),
+        blast: !args.includes("--no-blast"),
+        params: paramsFrom(paramsFile ? JSON.parse(readFileSync(resolve(paramsFile), "utf8")) : {}),
+        log: (line) => console.error(line),
+      });
+      out(r.card, () => {
+        for (const note of r.card.notes) console.log(`Note: ${note.note}`);
+        for (const c of r.card.criteria)
+          if (c.gated || c.base !== c.candidate)
+            console.log(
+              `${!c.gated ? "·" : c.pass ? "✓" : "✗"} ${c.id}: ${c.base ?? "not present"} → ${c.candidate ?? "not present"}` +
+                (c.regressions.length ? ` (worse in ${c.regressions.map((p) => `${p.part} ${p.base} → ${p.candidate}`).join(", ")})` : ""),
+            );
+        console.log(r.card.pass ? "Pass: no gated criterion moved the wrong way." : `Fail: ${r.card.failed.join(", ")}.`);
+        console.log(`Wrote ${r.files.md}, ${r.files.pairs} and ${r.files.json}.${r.files.benchmark ? ` Wrote the benchmark to ${r.files.benchmark}.` : ""}`);
+      });
+      return r.card.pass ? 0 : 1;
+    }
+    if (cmd === "trace") {
+      const [id, token] = args.filter((a) => !a.startsWith("--"));
+      if (!id) throw new Error("trace needs a scheme: open-ds trace <scheme> [<token>]. open-ds list shows the schemes.");
+      const scheme = loadScheme(id);
+      const g = grammar();
+      const trace = traceScheme(scheme, g);
+      if (token) {
+        const t = traceToken(trace, token);
+        if (!t) {
+          console.error(`${id} has no semantic token ${token}. Run open-ds trace ${id} for the gaps, or open-ds token ${id} <words> to find one.`);
+          return 1;
+        }
+        out(t, () => console.log(traceText(scheme, g, t)));
+        return 0;
+      }
+      if (args.includes("--weak")) {
+        const weak = weakReasons(trace);
+        out({ scheme: id, total: trace.total, weak }, () => {
+          console.log(`${id}: ${trace.total - weak.length} of ${trace.total} semantic values have a reason that explains them.`);
+          for (const w of weak) console.log(`  ${w.token}: ${w.problem}${w.why ? `\n      "${w.why}"` : ""}`);
+        });
+        return weak.length ? 1 : 0;
+      }
+      const gaps = untraced(trace);
+      const r = { scheme: id, total: trace.total, untraced: gaps.map((t) => t.token) };
+      out(r, () => {
+        console.log(`${id}: ${trace.total - gaps.length} of ${trace.total} semantic values reach a decision.`);
+        for (const t of gaps) console.log(`  no decision: ${t.token}`);
+        if (!gaps.length) console.log(`Every value is traced. Open one with open-ds trace ${id} <token>.`);
+      });
+      return gaps.length ? 1 : 0;
+    }
     if (cmd === "list") {
       const data = schemeIds().map((id) => {
         const s = loadScheme(id);
@@ -331,7 +571,7 @@ export async function run(argv) {
       return 0;
     }
     if (cmd === "show") {
-      const s = loadScheme(args[0] ?? "");
+      const s = schemeOf(args[0] ?? "");
       out(s, () => {
         console.log(
           `${s.name} (${s.id} ${s.version}, ${s.status})\n${s.summary}\n`,
@@ -353,7 +593,7 @@ export async function run(argv) {
     }
     if (cmd === "why") {
       const [id, target] = args;
-      const s = loadScheme(id ?? "");
+      const s = schemeOf(id ?? "");
       if (!target)
         throw new Error(
           "why needs a question id (typography.definition) or a component key (button/primary/background).",
@@ -363,7 +603,7 @@ export async function run(argv) {
         out(answer, () => printWhy(answer));
         return 0;
       }
-      const key = keyInfo(id, target);
+      const key = keyInfo(id === "." ? readLock(process.cwd()).chain[0].scheme : id, target);
       if (key) {
         out(key, () => {
           console.log(
@@ -380,7 +620,7 @@ export async function run(argv) {
     }
     if (cmd === "when") {
       const [id, ...words] = args;
-      const s = loadScheme(id ?? "");
+      const s = schemeOf(id ?? "");
       const rule = when(s, words.join(" "));
       if (!rule)
         throw new Error(
@@ -393,11 +633,11 @@ export async function run(argv) {
       );
       return 0;
     }
-    // The decision reference (OD-239): the same data as the docs page and get_decision_reference.
+    // The decision reference: the same data as the docs page and get_decision_reference.
     if (cmd === "decisions") {
       const { decisionReference, decisionText } =
         await import("./decisions.mjs");
-      const s = loadScheme(args[0] ?? "");
+      const s = schemeOf(args[0] ?? "");
       const ref = decisionReference(s, grammar());
       const only = args[1] && !args[1].startsWith("--") ? args[1] : null;
       if (
@@ -419,10 +659,10 @@ export async function run(argv) {
       out(data, () => console.log(decisionText(data)));
       return 0;
     }
-    // The Anatomy reference (OD-229): one engine with the docs page and get_anatomy.
+    // The Anatomy reference: one engine with the docs page and get_anatomy.
     if (cmd === "anatomy") {
       const { anatomyReference, anatomyText } = await import("./anatomy.mjs");
-      const s = loadScheme(args[0] ?? "");
+      const s = schemeOf(args[0] ?? "");
       const comp = args[1];
       const roots = assetRoots();
       const g = grammar(roots);
@@ -432,10 +672,10 @@ export async function run(argv) {
       out(ref, () => console.log(anatomyText(ref)));
       return 0;
     }
-    // The gap ledger (OD-243): every place where the decision trace breaks, generated.
+    // The gap ledger: every place where the decision trace breaks, generated.
     if (cmd === "gaps") {
       const { gapLedger, gapText } = await import("./gaps.mjs");
-      const s = loadScheme(args[0] ?? "");
+      const s = schemeOf(args[0] ?? "");
       const only = args[1] && !args[1].startsWith("--") ? args[1] : null;
       const roots = assetRoots();
       const g = grammar(roots);
@@ -445,11 +685,11 @@ export async function run(argv) {
       out(ledger, () => console.log(gapText(ledger)));
       return 0;
     }
-    // The spacing a scheme decides (OD-235): its roles and its component spacing map, with the rule.
+    // The spacing a scheme decides: its roles and its component spacing map, with the rule.
     if (cmd === "component-spacing-map" || cmd === "spacing") {
       const { spacingGuide, spacingText } = await import("./spacing-map.mjs");
       const { tokenIndex, aliasChain } = await import("./lands.mjs");
-      const s = loadScheme(args[0] ?? "");
+      const s = schemeOf(args[0] ?? "");
       const data = {
         scheme: s.id,
         ...spacingGuide(s, {
@@ -461,11 +701,11 @@ export async function run(argv) {
       out(data, () => console.log(spacingText(data)));
       return 0;
     }
-    // Which tokens land on each color step (OD-223), the map the docs and Storybook draw.
+    // Which tokens land on each color step, the map the docs and Storybook draw.
     if (cmd === "scales") {
       const { scales } = await import("./scale-map.mjs");
       const [id] = args;
-      const data = scales(loadScheme(id ?? ""), {
+      const data = scales(schemeOf(id ?? ""), {
         hints: grammar().scopes.find((x) => x.id === "color")?.hints ?? [],
         brand: flag(args, "--brand", undefined),
         mode: flag(args, "--mode", "light"),
@@ -501,7 +741,7 @@ export async function run(argv) {
       return 0;
     }
     if (cmd === "context") {
-      // Short Markdown by default (OD-205); --section for one part, --json for the full answer.
+      // Short Markdown by default; --section for one part, --json for the full answer.
       const brief = await import("./brief.mjs");
       const { context, TASKS } = await import("./context.mjs");
       const g = grammar();
@@ -515,7 +755,7 @@ export async function run(argv) {
           throw new Error(
             "Run this in a project with open-ds.json, or add --scheme <id>.",
           );
-        return { dir, scheme: loadScheme(id) };
+        return { dir, scheme: (!flag(args, "--scheme") && projectScheme(dir)) || loadScheme(id) };
       };
       if (args.includes("--write")) {
         const { dir, scheme } = project();
@@ -566,7 +806,7 @@ export async function run(argv) {
       process.stdout.write(text.endsWith("\n") ? text : `${text}\n`);
       return 0;
     }
-    // The tools behind the skills (OD-202), one engine with the MCP server.
+    // The tools behind the skills, one engine with the MCP server.
     if (["check", "copy", "change", "token", "fit"].includes(cmd)) {
       const tools = await import("./tools.mjs");
       const g = grammar();
@@ -581,6 +821,7 @@ export async function run(argv) {
         const id =
           flag(args, "--scheme") ??
           read("open-ds.json")?.scheme ??
+          read(PROJECT_FILES.overlay)?.source?.scheme ??
           read("scheme.json")?.id;
         if (!id)
           throw new Error(
@@ -607,12 +848,14 @@ export async function run(argv) {
           }
         };
         walk("");
-        const result = tools.checkUi(loadScheme(id), g, files);
-        // context/ must match what the engine prints for this scheme (OD-205).
+        // A project with an overlay checks against its built scheme.
+        const scheme = (!flag(args, "--scheme") && projectScheme(dir)) || loadScheme(id);
+        const result = tools.checkUi(scheme, g, files);
+        // context/ must match what the engine prints for this scheme.
         const { contextDrift, projectComponents } = await import("./brief.mjs");
         for (const d of contextDrift(
           dir,
-          loadScheme(id),
+          scheme,
           g,
           projectComponents(dir),
         ))
@@ -640,7 +883,7 @@ export async function run(argv) {
       }
       if (cmd === "copy") {
         const [id, kind, ...text] = args;
-        const result = tools.checkCopy(loadScheme(id ?? ""), g, {
+        const result = tools.checkCopy(schemeOf(id ?? ""), g, {
           kind,
           text: text.join(" "),
         });
@@ -661,7 +904,7 @@ export async function run(argv) {
       }
       if (cmd === "change") {
         const [id, ...more] = args;
-        const s = loadScheme(id ?? "");
+        const s = schemeOf(id ?? "");
         const token = flag(more, "--token");
         const change = token
           ? { token, value: more[more.indexOf("--token") + 2] }
@@ -689,7 +932,7 @@ export async function run(argv) {
       }
       if (cmd === "token") {
         const [id, ...q] = args;
-        const found = tools.findToken(loadScheme(id ?? ""), g, q.join(" "));
+        const found = tools.findToken(schemeOf(id ?? ""), g, q.join(" "));
         out(found, () => {
           for (const r of found.results)
             console.log(`${r.token}  (${r.kind}) ${r.intent}`);
@@ -721,16 +964,15 @@ export async function run(argv) {
           "create needs a folder: open-ds create <dir> --scheme <id>.",
         );
       const scheme = flag(args, "--scheme");
-      if (!scheme)
+      const from = flag(args, "--from");
+      if (!scheme && !from)
         throw new Error(
-          'create needs a scheme: --scheme <id>. Run "open-ds list" to see them.',
+          'create needs a scheme: --scheme <id>, or a package folder: --from <folder>. Run "open-ds list" to see the schemes.',
         );
+      if (scheme && from) throw new Error("create takes --scheme or --from, not both.");
       const dir = resolve(args[0]);
-      const record = createProject(scheme, dir, {
-        brand: flag(args, "--brand"),
-        openDs: flag(args, "--open-ds"),
-        overwrite: yes,
-      });
+      const options = { brand: flag(args, "--brand"), openDs: flag(args, "--open-ds"), overwrite: yes };
+      const record = from ? createFromFolder(resolve(from), dir, options) : createProject(scheme, dir, options);
       out(record, () => {
         console.log(
           `Created the ${record.scheme} design system in ${dir}: ${record.files.length} files.`,

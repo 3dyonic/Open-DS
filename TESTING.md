@@ -90,6 +90,17 @@ Try another scheme or brand:
 pnpm test:package --keep --scheme multi-brand --brand coral
 ```
 
+### What agents get from the packed CLI and the MCP host
+
+This packs the CLI, unpacks it outside the repository, starts the MCP host (`mcp/server.mjs`) on it, and asks the tools and the CLI the same questions. It checks the icon sizes, the keys an answer creates, the keys that read decisions, the focus ring gap colour, the layer order and the token map against the tools. It needs no network.
+
+```bash
+pnpm test:tools
+pnpm test:tools --skip-build
+```
+
+It prints one row per case: pass or FAIL, the surface, the time and what it found. `--skip-build` reuses `tokens/dist`.
+
 ### MCP server with Claude Code
 
 ```bash
@@ -117,7 +128,7 @@ Open http://localhost:3000. The pages follow the Figma frames:
 - /schemes/dense-data/moves/: change one answer and see what moves.
 - /compare/, /take/, /contribute/ and /questions/.
 
-`pnpm harness:full` also runs the design check (`harness/design/fidelity.cjs`). It compares each page with the Figma reference images in `harness/design/`. It needs Playwright with Chromium.
+The website's design check runs outside the harness: `pnpm test:site-fidelity`. It builds the site, then compares each page with the Figma reference images in `harness/design/` (`harness/design/fidelity.cjs`). It needs Playwright with Chromium.
 
 ### Storybook
 
@@ -125,7 +136,7 @@ Open http://localhost:3000. The pages follow the Figma frames:
 pnpm --dir storybook dev
 ```
 
-Open http://localhost:6006. Use the Scheme and Mode switches in the toolbar.
+Open http://127.0.0.1:6006. Use the Scheme and Mode switches in the toolbar.
 
 ### Docs of a delivered design system
 

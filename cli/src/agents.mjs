@@ -12,7 +12,7 @@ const COMMANDS = [
   "open-ds add <component>",
 ];
 
-/** The grammar's rules for options (OD-221), in one sentence for the agent context. */
+/** The grammar's rules for options, in one sentence for the agent context. */
 export const optionsRule = (g) =>
   [
     g.options?.rules?.length
@@ -23,7 +23,7 @@ export const optionsRule = (g) =>
     .filter(Boolean)
     .join(" ");
 
-/** OD-222: what sits on a fill comes from the fill's tone, generated from the grammar. */
+/** What sits on a fill comes from the fill's tone, generated from the grammar. */
 export const toneRule = (g) =>
   g.semantics?.tones
     ? "Text on a fill follows the fill's tone: `color.text.on-light` on a light fill, `color.text.on-dark` on a dark one, the same two colors in both modes. Each fill's tone is decided in the theme (`$extensions.open-ds.tone`). On the page's own surfaces, use `color.text.*`."
@@ -66,7 +66,10 @@ export function agentsMd(scheme, g, { brand, components, project = false }) {
         ]
       : []),
     "- `src/components/ui/*`: the components. Each reads only component keys such as `--button-primary-background`. Change a key, not the component.",
-    `- \`${project ? "scheme.json" : ".open-ds/scheme.json"}\`: the full scheme: every answer with why and because, every usage rule, the voice, the tokens.`,
+    `- \`${project ? "build/scheme.json" : ".open-ds/scheme.json"}\`: the full scheme: every answer with why and because, every usage rule, the voice, the tokens.`,
+    ...(project
+      ? ["- `overlay.json`: this project's changes to the source scheme, each with a why and a because. Change the scheme here, then run `npx open-ds build`. Never edit `build/scheme.json`."]
+      : []),
     "- `open-ds.json`: what was installed.",
     "",
     "## Usage rules (when to use what)",
@@ -161,13 +164,13 @@ export function skillSection(scheme, { project = false } = {}) {
     "",
     scheme.summary,
     "",
-    `Read \`AGENTS.md\` for the usage rules and the voice. Read \`${project ? "scheme.json" : ".open-ds/scheme.json"}\` when you need the reason behind a decision.`,
+    `Read \`AGENTS.md\` for the usage rules and the voice. Read \`${project ? "build/scheme.json" : ".open-ds/scheme.json"}\` when you need the reason behind a decision.`,
     "",
   ].join("\n");
 }
 
 /**
- * AGENTS.md in a created project (OD-205): the read-once text and the rules that always apply,
+ * AGENTS.md in a created project: the read-once text and the rules that always apply,
  * within BUDGET.agents. The detail lives in context/, one booklet per component, color and task.
  */
 export function agentsCore(scheme, g, { brand, components }) {
@@ -206,7 +209,7 @@ export function agentsCore(scheme, g, { brand, components }) {
     "",
     "## Files",
     "",
-    `- \`tokens/src/\`: the token source; edit, then \`npm run tokens\`. ${optionsRule(g)} \`scheme.json\`: every answer with why.`,
+    `- \`tokens/src/\`: the token source; edit, then \`npm run tokens\`. ${optionsRule(g)} \`build/scheme.json\`: every answer with why; change it through \`overlay.json\`, then \`npx open-ds build\`.`,
     "- `src/components/ui/`: the components; they read only component keys. `stories/`, `docs/`: Storybook and docs.",
     `- \`context/\`: the booklets and the router. Regenerate with \`npx open-ds context --write\`.${brand ? ` Brand: \`data-brand="${brand}"\` on \`<html>\`.` : ""}`,
     "",
