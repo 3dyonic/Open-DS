@@ -13,7 +13,7 @@ import {
 } from "react";
 import type { HeroData, Look } from "@/lib/hero";
 import { Screen } from "./hero-screens";
-import { useOnScreen, useStill } from "./use-loop";
+import { useOnScreen, useStill, useWide } from "./use-loop";
 
 // Three seconds to read a settled state, after one second of change.
 const BEAT = 4000;
@@ -43,7 +43,7 @@ function Stack({
           key={l.id}
           data-active={l.id === id || undefined}
           inert={l.id !== id}
-          className={`col-start-1 row-start-1 min-w-0 ${l.id === id ? "" : "invisible"}`}
+          className={`col-start-1 row-start-1 min-w-0 ${l.id === id ? "" : "invisible max-lg:hidden"}`}
         >
           {children(l)}
         </div>
@@ -74,11 +74,14 @@ export function HeroDemo({ data }: { data: HeroData }) {
   const card = useRef<HTMLDivElement>(null);
   const still = useStill();
   const seen = useOnScreen(root);
+  const wide = useWide();
+  const row = useRef<HTMLDivElement>(null);
   const question = questions[at.q];
   const answer = question.answers[at.a];
   const look = looks.find((l) => l.id === answer.scheme)!;
   const state = `${at.q}-${at.a}`;
-  const running = playing && !still && seen && !held;
+  // Phones get no tour: it would change a screen the visitor is not looking at.
+  const running = playing && wide && !still && seen && !held;
 
   const show = useCallback((q: number, a: number) => {
     setChanged(true);
@@ -137,6 +140,14 @@ export function HeroDemo({ data }: { data: HeroData }) {
     );
   }, []);
 
+  // In the swipeable row the chosen question comes to the front; the page itself does not move.
+  useEffect(() => {
+    const list = row.current;
+    const chosen = list?.children[at.q] as HTMLElement | undefined;
+    if (list && chosen && list.scrollWidth > list.clientWidth)
+      list.scrollTo({ left: chosen.offsetLeft - 20, behavior: still ? "auto" : "smooth" });
+  }, [at.q, still]);
+
   useLayoutEffect(measure, [measure, state]);
   useEffect(() => {
     const watch = new ResizeObserver(measure);
@@ -157,9 +168,10 @@ export function HeroDemo({ data }: { data: HeroData }) {
       onBlur={() => setHeld(false)}
     >
       <div
+        ref={row}
         role="group"
         aria-label="Question"
-        className="grid gap-1 rounded-[8px] bg-tag p-1 sm:grid-cols-2 xl:grid-cols-4"
+        className="relative gap-1 max-md:-mx-5 max-md:flex max-md:overflow-x-auto max-md:px-5 max-md:py-1 max-md:[scrollbar-width:none] md:grid md:grid-cols-2 md:rounded-[8px] md:bg-tag md:p-1 xl:grid-cols-4"
       >
         {questions.map((x, i) => (
           <button
@@ -167,8 +179,10 @@ export function HeroDemo({ data }: { data: HeroData }) {
             type="button"
             aria-pressed={i === at.q}
             onClick={() => pick(i, 0)}
-            className={`flex min-h-[48px] items-center justify-center gap-[10px] rounded-[6px] px-3 text-[15px] leading-[1.25] ${
-              i === at.q ? "bg-white font-semibold text-ink shadow-sm" : "text-muted hover:text-ink"
+            className={`flex min-h-[44px] items-center justify-center gap-[10px] rounded-[6px] px-3 text-[14px] leading-[1.25] max-md:shrink-0 max-md:whitespace-nowrap md:min-h-[48px] md:text-[15px] ${
+              i === at.q
+                ? "bg-white font-semibold text-ink shadow-sm"
+                : "text-muted hover:text-ink max-md:bg-tag"
             }`}
           >
             <span className={`font-mono text-[12px] ${i === at.q ? "text-accent-text" : ""}`}>
@@ -179,14 +193,18 @@ export function HeroDemo({ data }: { data: HeroData }) {
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-2">
-        <div role="group" aria-label={question.question} className="flex flex-wrap gap-2">
+        <div
+          role="group"
+          aria-label={question.question}
+          className={`gap-2 md:flex md:flex-wrap ${question.answers.length === 4 ? "grid w-full grid-cols-2 md:w-auto" : "flex flex-wrap"}`}
+        >
           {question.answers.map((x, i) => (
             <button
               key={x.label}
               type="button"
               aria-pressed={i === at.a}
               onClick={() => pick(at.q, i)}
-              className={`flex min-h-[40px] items-center gap-2 rounded-full border px-4 py-1 text-left text-[15px] ${
+              className={`flex min-h-[44px] items-center gap-2 rounded-[8px] border px-3 py-1 text-left text-[13px] leading-[1.2] md:min-h-[40px] md:rounded-full md:px-4 md:text-[15px] ${
                 i === at.a
                   ? "border-muted bg-white font-semibold text-ink"
                   : "border-line text-muted hover:text-ink"
@@ -200,7 +218,7 @@ export function HeroDemo({ data }: { data: HeroData }) {
             </button>
           ))}
         </div>
-        {!still && (
+        {!still && wide && (
           <button
             type="button"
             onClick={() => {
@@ -216,12 +234,13 @@ export function HeroDemo({ data }: { data: HeroData }) {
 
       <div
         ref={card}
-        className="relative grid grid-cols-[minmax(0,1fr)] gap-6 rounded-[10px] border border-line bg-white p-4 lg:grid-cols-[340px_minmax(0,1fr)] lg:gap-8 lg:p-8 min-[1400px]:!pr-[240px]"
+        className="relative grid grid-cols-[minmax(0,1fr)] gap-3 md:rounded-[10px] md:border md:border-line md:bg-white md:p-4 lg:grid-cols-[340px_minmax(0,1fr)] lg:gap-8 lg:p-8 min-[1400px]:!pr-[240px]"
       >
-        <div className="flex min-w-0 flex-col gap-[6px]">
+        {/* Below the wide layout the screen comes first, so a tapped answer changes what is in view. */}
+        <div className="flex min-w-0 flex-col gap-[6px] max-lg:order-2">
           <div
             key={`because-${state}`}
-            className={`flex min-h-[104px] flex-col gap-1 rounded-[6px] border border-line p-3 ${changed ? "mark-out" : ""}`}
+            className={`flex flex-col gap-1 rounded-[6px] border border-line bg-white p-3 lg:min-h-[104px] ${changed ? "mark-out" : ""}`}
           >
             <p className="font-mono text-[11px] uppercase tracking-[0.4px] text-muted">Because</p>
             <p className="text-[15px] font-semibold leading-[1.35]">{answer.because}</p>
@@ -237,19 +256,21 @@ export function HeroDemo({ data }: { data: HeroData }) {
                     <li
                       key={x.title}
                       data-decision={i + 1}
-                      className={`flex flex-col gap-1 rounded-[6px] border border-line p-[10px] ${motion}`}
+                      className={`flex flex-col gap-1 rounded-[6px] border border-line bg-white p-[10px] ${motion}`}
                       style={delay(150 * (i + 1))}
                     >
                       <p className="flex items-center gap-2 text-[14px] font-semibold">
                         <StepNo n={i + 1} />
                         {x.title}
                       </p>
-                      <p className="text-[13px] leading-[1.35] text-body">{x.why}</p>
+                      <p className="text-[13px] leading-[1.35] text-body max-lg:hidden">{x.why}</p>
+                      {/* Below the wide layout each decision carries its own hint. */}
+                      <p className="text-[13px] leading-[1.35] text-body lg:hidden">{x.hint}</p>
                       <p className="rounded-[3px] bg-tag px-2 py-1 text-[11px] leading-[1.5] text-muted">
                         <code className="block font-mono text-body [overflow-wrap:anywhere]">
                           {x.value}
                         </code>
-                        {x.use}
+                        <span className="max-lg:hidden">{x.use}</span>
                       </p>
                     </li>
                   ))}
@@ -259,7 +280,7 @@ export function HeroDemo({ data }: { data: HeroData }) {
           </div>
         </div>
 
-        <div data-screen className="min-w-0 rounded-[8px] bg-paper p-3">
+        <div data-screen className="min-w-0 max-lg:order-1 md:rounded-[8px] md:bg-paper md:p-3">
           <Stack looks={looks} id={look.id}>
             {(l) => (
               <div key={l.id === look.id ? state : l.id} className="flex flex-col gap-3">
@@ -268,7 +289,7 @@ export function HeroDemo({ data }: { data: HeroData }) {
                 </div>
                 {/* Narrower screens list the hints here; wide ones pin them beside the screen. */}
                 <ol
-                  className={`flex flex-col gap-2 min-[1400px]:hidden ${motion}`}
+                  className={`flex flex-col gap-2 max-lg:hidden min-[1400px]:hidden ${motion}`}
                   style={delay(700)}
                 >
                   {l.decisions.map((x, i) => (

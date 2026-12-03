@@ -15,6 +15,19 @@ export function useStill() {
   return still;
 }
 
+/** True from tablet width up. False before the page knows. */
+export function useWide() {
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const q = window.matchMedia("(min-width: 48rem)");
+    const read = () => setWide(q.matches);
+    read();
+    q.addEventListener("change", read);
+    return () => q.removeEventListener("change", read);
+  }, []);
+  return wide;
+}
+
 export function useOnScreen(ref: RefObject<HTMLElement | null>) {
   const [seen, setSeen] = useState(false);
   useEffect(() => {

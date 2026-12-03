@@ -77,31 +77,35 @@ const DELIVERABLES = ["Agent skill", "AGENTS.md", "CI checks", "The answer map"]
 export default function Home() {
   return (
     <>
-      <section className="flex flex-col gap-10 px-5 pt-14 pb-[72px] lg:px-20">
-        <WithRobot name="swatch" priority>
-          <div className="flex flex-col gap-5">
+      <section className="flex flex-col gap-6 px-5 pt-2 pb-12 md:gap-10 md:pt-14 md:pb-[72px] lg:px-20">
+        {/* Phones leave the robot out and say it shorter, so the demo is near the top. */}
+        <WithRobot name="swatch" priority className="max-md:[&_img]:!hidden">
+          <div className="flex flex-col gap-3 md:gap-5">
             <Eyebrow>For makers, product teams and their AI</Eyebrow>
-            <h1 className="text-[44px] leading-none font-extrabold md:text-[72px]">
-              A complete design system,
-              <br />
+            <h1 className="text-[34px] leading-[1.04] font-extrabold md:text-[72px] md:leading-none">
+              A complete design system, <br className="max-md:hidden" />
               with the reason for every decision.
             </h1>
-            <p className="max-w-[820px] text-[21px] leading-[1.45] text-body">
+            <p className="text-[16px] leading-[1.45] text-body md:hidden">
+              Every decision is an answered question. Then the whole system is yours, as code you
+              own.
+            </p>
+            <p className="max-w-[820px] text-[21px] leading-[1.45] text-body max-md:hidden">
               Every decision is an answered question, with its options and its reason in plain view.
               Then the whole system is yours: tokens, components, Storybook and docs, delivered in
               one command or through your AI, as code you own.
             </p>
-            <div className="flex flex-wrap gap-3 pt-2">
+            <div className="flex flex-wrap gap-[10px] md:gap-3 md:pt-2">
               <Link
                 href="/schemes/"
-                className="flex items-center gap-[10px] rounded-[4px] bg-ink px-5 py-[14px] text-[17px] font-semibold text-paper"
+                className="flex items-center gap-[10px] rounded-[4px] bg-ink px-4 py-[11px] text-[15px] font-semibold text-paper md:px-5 md:py-[14px] md:text-[17px]"
               >
                 <span aria-hidden className="size-[8px] bg-accent" />
                 Pick a scheme
               </Link>
               <Link
                 href="#how-it-works"
-                className="rounded-[4px] border border-ink px-5 py-[14px] text-[17px] font-semibold"
+                className="rounded-[4px] border border-ink px-4 py-[11px] text-[15px] font-semibold md:px-5 md:py-[14px] md:text-[17px]"
               >
                 See how it works
               </Link>
