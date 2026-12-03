@@ -104,10 +104,10 @@ test("the color card shows its contrast, its pairs, its components and a closed 
 // The tokens the approved cards show, with the questions their cards answer.
 const CASES = [
   ["type.body.font-size", ["Can you read it?", "Specimen · set at", "What do you read first?"]],
-  ["space.gap.tight", ["What belongs together?", "Specimen ·", "Where it sits"]],
-  ["space.gap.section", ["What belongs together?", "Specimen ·", "Where it sits"]],
-  ["space.inset.container", ["Does the content sit inside its box?", "Specimen ·", "Where it sits"]],
-  ["size.control.default", ["Can you hit it?", "Floor 24px", "Specimen ·", "Where it sits"]],
+  ["space.gap.tight", ["What belongs together?", "Specimen ·", "On the spacing scale"]],
+  ["space.gap.section", ["What belongs together?", "Specimen ·", "On the spacing scale"]],
+  ["space.inset.container", ["Does the content sit inside its box?", "Specimen ·", "On the spacing scale"]],
+  ["size.control.default", ["Can you hit it?", "Floor 24px", "Specimen ·", "On the spacing scale"]],
   ["radius.control", ["What kind of thing has this corner?", "Specimen ·", "Where it sits"]],
   ["radius.surface", ["What kind of thing has this corner?", "Specimen ·", "Where it sits"]],
   ["border-width.default", ["Where does one region end?", "A control's only edge", "Specimen ·", "Where it sits"]],
@@ -377,4 +377,69 @@ test("the type card check fails on a planted defect: a removed shorthand, a miss
     "light",
   );
   assert.ok(noSpecimen.problems.includes(`${id}: no specimen`), noSpecimen.problems.join("; "));
+});
+
+// What is wrong with the spacing cards of one map in one mode: a card with no shorthand, no question, no
+// specimen, a space token with no axes in its head, a scale hint that is not "Step n of m", a measured
+// gap with no proximity bars or no verdict, grammar jargon, or a face the other mode lacks.
+function spacingCardProblems(map, mode) {
+  const here = { ...map.shared.decisions, ...map.modes[mode].decisions };
+  const problems = [];
+  let count = 0;
+  for (const d of Object.values(here)) {
+    if (!/^(space\.(gap|inset)\.|component-spacing-map\.|size\.(control\.|hit-area$|row$))/.test(d.id)) continue;
+    count++;
+    const face = d.cards?.[mode];
+    if (!face) {
+      problems.push(`${d.id}: no spacing face in ${mode}`);
+      continue;
+    }
+    const html = server.renderToStaticMarkup(
+      React.createElement(card.DecisionCard, { d, mode, theme: map.modes[mode].theme, answers: map.answers }),
+    );
+    const text = textOf(html);
+    if (!d.shorthand || html.includes("No shorthand recorded yet")) problems.push(`${d.id}: no shorthand`);
+    if (!/\?/.test(text.split("Specimen ·")[0])) problems.push(`${d.id}: no question`);
+    if (!/Specimen · /.test(text)) problems.push(`${d.id}: no specimen`);
+    if (/^space\./.test(d.id) && !/(Page|Component) · [a-z ]+ · (gap|inset)/.test(text))
+      problems.push(`${d.id}: no three axes in the head`);
+    if (face.hint && !new RegExp(`On the spacing scale.*Step ${face.hint.n} of ${face.hint.of}`).test(text))
+      problems.push(`${d.id}: the scale hint is not "Step n of m"`);
+    const prox = face.sections.flatMap((s) => s.rows).find((r) => r.type === "proximity");
+    if (prox) {
+      if (!html.includes(`${prox.inner}px`) || !html.includes(`${prox.outer}px`)) problems.push(`${d.id}: proximity bars lack their px`);
+      if (prox.holds !== null && !/Pass|Under the floor/.test(text)) problems.push(`${d.id}: no verdict on the proximity measure`);
+    }
+    const own = [d.shorthand?.headline, d.shorthand?.line].filter(Boolean);
+    const faceText = own.reduce((t, w) => t.replace(textOf(w), " "), textOf(html.split("Show the trace")[0]));
+    if (/\b(reach|relation|line kind)\b/i.test(faceText)) problems.push(`${d.id}: grammar jargon on the face`);
+  }
+  return { count, problems };
+}
+
+test("every spacing card in every scheme, brand and mode: its axes, its drawing, its measure and its step", () => {
+  const counts = [];
+  const problems = [];
+  for (const { label, map } of everyMap)
+    for (const mode of ["light", "dark"]) {
+      const found = spacingCardProblems(map, mode);
+      counts.push(found.count);
+      problems.push(...found.problems.map((p) => `${label}/${mode} ${p}`));
+    }
+  assert.ok(counts.every((n) => n >= 10), `every map has its spacing cards: ${counts.join(", ")}`);
+  assert.deepEqual(problems, []);
+});
+
+test("the spacing card check fails on a planted defect: no shorthand, no specimen, no axes", () => {
+  const { map } = everyMap.find((m) => m.label.startsWith("dense-data"));
+  const id = "space.gap.section";
+  const d = map.shared.decisions[id];
+  const planted = (change) => ({ ...map, shared: { ...map.shared, decisions: { ...map.shared.decisions, [id]: change } } });
+  const noShorthand = spacingCardProblems(planted({ ...d, shorthand: null }), "light");
+  assert.ok(noShorthand.problems.includes(`${id}: no shorthand`), noShorthand.problems.join("; "));
+  const bare = d.cards.light.sections.map((s) => ({ ...s, specimen: null }));
+  const noSpecimen = spacingCardProblems(planted({ ...d, cards: { ...d.cards, light: { ...d.cards.light, sections: bare } } }), "light");
+  assert.ok(noSpecimen.problems.includes(`${id}: no specimen`), noSpecimen.problems.join("; "));
+  const noAxes = spacingCardProblems(planted({ ...d, cards: { ...d.cards, light: { ...d.cards.light, where: null } } }), "light");
+  assert.ok(noAxes.problems.includes(`${id}: no three axes in the head`), noAxes.problems.join("; "));
 });

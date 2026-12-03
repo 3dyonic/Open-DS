@@ -60,22 +60,31 @@ test("type: small body text meets the 12px desk floor; large body text says the 
 });
 
 test("spacing: a gap is measured against the scheme's own floor; a pair with no rule says so", () => {
-  assert.deepEqual(said(card(dd, "space.gap.section"), "What belongs together?").slice(0, 3), [
-    "24px ÷ 16px",
-    "1.5×",
-    "Holds at the floor: a section reads as a larger break.",
-  ]);
-  assert.deepEqual(said(card(cf, "space.gap.default"), "What belongs together?").slice(0, 3), [
-    "32px ÷ 16px",
-    "2×",
-    "Holds at the floor: groups read as separate.",
-  ]);
-  assert.ok(
-    said(card(cf, "space.gap.tight"), "What belongs together?").includes(
-      "No rule in the scheme sets a floor for this pair.",
-    ),
-  );
-  assert.deepEqual(card(dd, "space.gap.tight").where, ["Inside one component", "Along one line", "1 × 4px base"]);
+  const prox = (c) => rows(c, "What belongs together?").find((r) => r.type === "proximity");
+  const facts = ({ inner, outer, ratio, floor, holds, say }) => ({ inner, outer, ratio, floor, holds, say });
+  assert.deepEqual(facts(prox(card(dd, "space.gap.section"))), {
+    inner: 16,
+    outer: 24,
+    ratio: 1.5,
+    floor: 1.5,
+    holds: true,
+    say: "Holds at the floor: a section reads as a larger break.",
+  });
+  assert.deepEqual(facts(prox(card(cf, "space.gap.default"))), {
+    inner: 16,
+    outer: 32,
+    ratio: 2,
+    floor: 2,
+    holds: true,
+    say: "Holds at the floor: groups read as separate.",
+  });
+  const none = prox(card(cf, "space.gap.tight"));
+  assert.equal(none.floor, null, "no floor where no rule sets one");
+  assert.equal(none.holds, null, "no pass or fail without a rule");
+  assert.match(none.say, /No rule in the scheme sets a floor for this pair\./);
+  assert.deepEqual(card(dd, "space.gap.tight").where, ["Component · between items · gap", "1 × 4px base"]);
+  assert.equal(card(dd, "space.gap.section").where[0], "Page · between groups · gap");
+  assert.equal(card(dd, "space.inset.container").where[0], "Page · inside a box · inset");
   const control = card(cf, "size.control.default");
   assert.deepEqual(rows(control, "Can you hit it?")[0], { type: "meter", value: 48, floor: 24, max: 56, text: "48px" });
 });

@@ -60,6 +60,17 @@ type Draw = { kind: string } & Record<string, unknown>;
 type CardRow =
   | { type: "facts"; pills: string[]; say: string | null }
   | { type: "note"; text: string }
+  | {
+      type: "proximity";
+      inner: number;
+      outer: number;
+      ratio: number;
+      floor: number | null;
+      against: string | null;
+      holds: boolean | null;
+      labels: [string, string];
+      say: string | null;
+    }
   | { type: "missing"; text: string }
   | { type: "meter"; value: number; floor: number; max: number; text: string }
   | { type: "kinds"; kinds: { word: string; on: boolean }[] }
@@ -74,6 +85,8 @@ type Hint = {
   mark: string | null;
   n: number;
   of: number;
+  // "Step" turns the pill into "Step n of m".
+  unit?: string;
   say: string | null;
 };
 type Note = { token: string; says: string | null; families?: (string | null)[] };
@@ -567,6 +580,24 @@ function Drawing({ s }: { s: Draw }) {
         </>
       );
     }
+    case "items": {
+      const item = <span className={styles.item} />;
+      return (
+        <>
+          <div className={styles.itemsRow}>
+            {item}
+            <span className={styles.spaceMark} style={{ width: num(s.gap) }} />
+            {item}
+            <span className={styles.spaceMark} style={{ width: num(s.gap) }} />
+            {item}
+          </div>
+          <div className={styles.dims}>
+            <span>{num(s.gap)}px between items</span>
+            {s.outer !== null && s.outer !== num(s.gap) && <span>{num(s.outer)}px between groups</span>}
+          </div>
+        </>
+      );
+    }
     case "sections": {
       const sec = (
         <div className={styles.sec} style={{ gap: num(s.inner) }}>
@@ -827,6 +858,30 @@ function Rows({ rows }: { rows: CardRow[] }) {
                 {r.text}
               </div>
             );
+          case "proximity": {
+            const max = Math.max(r.inner, r.outer) || 1;
+            const bar = (label: string, v: number) => (
+              <div className={styles.proxBar}>
+                <em>{label}</em>
+                <b style={{ width: `${Math.max((v / max) * 100, 4)}%` }} />
+                <span>{v}px</span>
+              </div>
+            );
+            return (
+              <div key={i} className={styles.prox}>
+                {bar(r.labels[0], r.inner)}
+                {bar(r.labels[1], r.outer)}
+                <div className={styles.proxCap}>
+                  {r.holds === true && <span className={styles.pass}>Pass</span>}
+                  {r.holds === false && <span className={styles.fail}>Under the floor</span>}
+                  <span>
+                    {r.ratio}× {r.holds === null ? "wider." : "the gap inside."}
+                    {r.floor !== null && ` Floor ${r.floor}×, against ${r.against}.`} {r.say}
+                  </span>
+                </div>
+              </div>
+            );
+          }
           case "missing":
             return (
               <div key={i} className={styles.missingNote}>
@@ -889,7 +944,7 @@ function HintTrack({ h }: { h: Hint }) {
           {h.mark && <b>{h.mark}</b>}
         </span>
       </div>
-      <Facts pills={[`${h.n} of ${h.of}`]} say={h.say} />
+      <Facts pills={[`${h.unit ? `${h.unit} ` : ""}${h.n} of ${h.of}`]} say={h.say} />
     </div>
   );
 }
