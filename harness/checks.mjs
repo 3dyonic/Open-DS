@@ -1588,10 +1588,10 @@ export const CHECKS = {
     },
   },
   "scheme-order": {
-    requires: ["schemes/grammar.json", "storybook/src/scheme-context.tsx", "site/src/lib/home.ts"],
+    requires: ["schemes/grammar.json", "storybook/src/scheme-context.tsx"],
     run: (c) => {
       // One order everywhere: the grammar's scheme_order. The CLI, MCP, docs and website sort by it in
-      // code; Storybook's toolbar and the website's home list are written by hand, so check them.
+      // code; Storybook's toolbar is written by hand, so check it.
       const order = c.grammar().scheme_order?.order ?? [];
       const ids = c.schemeIds();
       const gaps = [];
@@ -1606,8 +1606,6 @@ export const CHECKS = {
         ),
       ];
       if (!inOrder(toolbar)) gaps.push(`Storybook's toolbar lists ${toolbar.join(", ")}`);
-      const home = JSON.parse(c.read("site/src/lib/home.ts").match(/HOME_SCHEMES = (\[[^\]]*\])/)?.[1] ?? "[]");
-      if (!inOrder(home)) gaps.push(`the website's home lists ${home.join(", ")}`);
       return gaps.length ? bad(gaps.join("; ")) : ok(`one order everywhere: ${order.join(", ")}`);
     },
   },
@@ -3635,6 +3633,40 @@ export const CHECKS = {
         : ok("home, schemes, scheme, scope, what moves, compare, take, contribute, questions, install");
     },
   },
+  "home-hero-true": {
+    requires: ["site/src/lib/hero.ts"],
+    run: (c) => {
+      // OD-364: each answer in the home hero points at a scheme that gives that answer, and the
+      // pixel values its hints name match that scheme's decisions.
+      const hero = c.read("site/src/lib/hero.ts");
+      const gaps = [];
+      const gives = { "Compact": "compact", "Comfortable": "comfortable", "Spacious": "spacious",
+        "Daily experts": "Daily experts", "Occasional visitors": "Occasional visitors",
+        "Everyone, including people with disabilities": "Everyone, including people with disabilities",
+        "Precise": "Precise", "Warm": "Warm", "Calm and clear": "Calm and clear", "Bold": "Bold",
+        "Scan and compare records": "compare", "Read one idea, start to end": "read",
+        "Finish a form, step by step": "complete", "Browse a launch and join it": "explore",
+        "Customers who choose us": "Customers who choose us" };
+      const g = c.grammar();
+      const questions = [...g.reasons, ...g.scopes].flatMap((x) => x.questions);
+      const asks = hero.slice(hero.indexOf("const ASKS"), hero.indexOf("interface Words"));
+      let count = 0;
+      for (const block of asks.split(/\n  \{\n/).slice(1)) {
+        const qid = block.match(/id: "([^"]+)"/)?.[1];
+        const question = questions.find((q) => q.id === qid);
+        if (!question) { gaps.push(`no grammar question ${qid}`); continue; }
+        for (const [, label, id] of block.matchAll(/\["([^"]+)", "([a-z-]+)"\]/g)) {
+          count++;
+          const option = loadScheme(id).answers.find((a) => a.question === qid)?.option;
+          const said = question.options.find((o) => o.id === option);
+          if (said?.id !== gives[label] && said?.label !== gives[label]) gaps.push(`"${label}" points at ${id}, which answers ${said?.label}`);
+        }
+      }
+      if (count < 12) gaps.push(`only ${count} answers read from the hero`);
+      return gaps.length ? bad(gaps.join("; ")) : ok(`all ${count} hero answers are given by the scheme they show`);
+    },
+  },
+
   "site-build": {
     requires: ["site/package.json"],
     slow: true,

@@ -24,6 +24,8 @@
   --color-tag: light-dark(#ede7da, #2e2a22);
   --color-well: light-dark(#f7f8fa, #2a2721);
   --color-accent: #ff5a1f;
+  /* Text and marks on an accent fill: the same ink in both modes. */
+  --color-on-accent: #16140f;
   --color-accent-text: light-dark(#b93a00, #ff9a70);
   --color-accent-soft: light-dark(#ffe3d6, #46271b);
   /* Status: well (the health page). */
@@ -133,4 +135,24 @@ html {
 
 .skip:focus {
   top: 0.5rem;
+}
+
+/* The hero demo: a new answer comes in from the top of the chain down. */
+@keyframes step-in {
+  from {
+    opacity: 0.15;
+  }
+}
+@keyframes mark-out {
+  from {
+    border-color: var(--color-accent);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .step-in {
+    animation: step-in 0.3s ease-out var(--delay, 0ms) backwards;
+  }
+  .mark-out {
+    animation: mark-out 1s ease-in backwards;
+  }
 }
