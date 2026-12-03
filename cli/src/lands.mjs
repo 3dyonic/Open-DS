@@ -1,4 +1,4 @@
-// Where each scope lands (OD-233): every component whose source reads a token the scope owns, traced
+// Where each scope lands: every component whose source reads a token the scope owns, traced
 // from the component's own code. A component reads its component keys (var(--button-padding-x)) and
 // shadcn's utilities (bg-primary, rounded-md); each leads, through the keys and the semantics, to the
 // tokens a scope owns. Copy is read by the stories from the scheme's samples, so the voice scope lands
@@ -7,7 +7,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { SHADCN, SHADCN_SCALE } from "./shadcn.mjs";
-import { cssName, flatTokens } from "./tokens.mjs";
+import { cssName, flatTokens, pickByTone } from "./tokens.mjs";
 
 const REF = /\{([^}]+)\}/g;
 const UTIL =
@@ -37,9 +37,11 @@ function buildIndex(scheme, { brand, mode }) {
   };
   add(t.primitive);
   add(t.semantic);
-  add({ component: t.component });
+  // In one brand and mode, a component text takes the pair its fill's tone picks, as the build does.
+  const th1 = brand && mode ? t.brands[brand].theme : null;
+  add({ component: th1 ? pickByTone(t.component, th1, mode) : t.component });
   if (brand && mode) {
-    const th = t.brands[brand].theme;
+    const th = th1;
     add(th.base ?? {}, ["theme"]);
     add(th[mode] ?? {}, ["theme"]);
   } else
@@ -95,7 +97,8 @@ export function readsOfSource(src, index) {
   return seen;
 }
 
-const owns = (path, o) => {
+/** Whether a scope's owns entry (a token path or family) covers a token path. */
+export const owns = (path, o) => {
   const p = path.replace(/^theme\./, "");
   return (
     path === o ||
@@ -144,26 +147,33 @@ export function landsIn(schemes, grammar, roots) {
 }
 
 /**
+ * The index path a reference names ({color.neutral.900} inside a theme is theme.color.neutral.900).
+ * A name the index does not hold comes back as written.
+ */
+export function refPath(index, ref) {
+  if (index.byPath.has(ref)) return ref;
+  const inTheme = `theme.${ref.replace(/^theme\./, "")}`;
+  if (index.byPath.has(inTheme)) return inTheme;
+  // A component key that aliases another (a deprecated key) names it without "component.",
+  // as the build sees the tree.
+  if (index.byPath.has(`component.${ref}`)) return `component.${ref}`;
+  return ref;
+}
+
+/**
  * A token's alias chain in one brand and mode, as a reader sees it: the named tokens it passes through
  * (the theme's internal hops left out), the neutral step if it goes through one, and the value it ends at.
  * { hops: [path, …], value }
  */
 export function aliasChain(index, path) {
   const hops = [];
-  let p = path;
+  // A group token (size.icon, color.action.primary) keeps its own value at its base, @.
+  let p = !index.byPath.has(path) && index.byPath.has(`${path}.@`) ? `${path}.@` : path;
   for (let i = 0; i < 16; i++) {
     const v = index.byPath.get(p)?.$value;
     const m = typeof v === "string" && v.match(/^\{([^}]+)\}$/);
     if (!m) return { hops, value: v ?? null, end: p };
-    let r = m[1];
-    if (
-      !index.byPath.has(r) &&
-      index.byPath.has(`theme.${r.replace(/^theme\./, "")}`)
-    )
-      r = `theme.${r.replace(/^theme\./, "")}`;
-    // A component key that aliases another (a deprecated key, OD-241) names it without "component.",
-    // as the build sees the tree.
-    else if (!index.byPath.has(r) && index.byPath.has(`component.${r}`)) r = `component.${r}`;
+    const r = refPath(index, m[1]);
     if (!r.startsWith("theme.")) hops.push(r);
     p = r;
   }
@@ -171,7 +181,7 @@ export function aliasChain(index, path) {
 }
 
 /**
- * A component's token API (OD-234), for agents (get_component, get_context, open-ds component): every
+ * A component's token API, for agents (get_component, get_context, open-ds component): every
  * token its code reads, the semantic each aliases, its CSS variable, and the primitive and value it ends
  * at in every theme, with whether it changes with the theme. The same data the docs' "Tokens it reads"
  * table shows.

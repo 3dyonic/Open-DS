@@ -1,0 +1,586 @@
+{
+  "$description": "The connections, measured rules and grammar defaults that do not hold today, listed by name: each item is a scheme, a connection or a rule, and its tokens. The harness check color-connections-hold fails on a gap this list does not name, and on a listed gap that holds now: take it out. A gap passes without a listing only with an approved wait (a wait that names approved_by). strict lists the scopes where no gap may be listed: a gap there fails even when listed. A scope is the grammar scope whose owns list covers a token, else the token's first part. A rule of grammar-defaults-hold (default-taken-by-no-scheme, default-keeps-contrast, default-reads-a-decision, default-resolves) falls in the grammar scope, which is not strict; that check gates those items the same way. Its scheme is grammar for a default no scheme takes, and its tokens are component key ids.",
+  "strict": [
+    "spacing",
+    "component-spacing-map",
+    "elevation",
+    "motion",
+    "accessibility"
+  ],
+  "failures": [
+    {
+      "scheme": "accessible-first",
+      "rule": "@",
+      "tokens": [
+        "color.action.danger"
+      ]
+    },
+    {
+      "scheme": "accessible-first",
+      "rule": "@",
+      "tokens": [
+        "color.action.secondary"
+      ]
+    },
+    {
+      "scheme": "accessible-first",
+      "rule": "@",
+      "tokens": [
+        "color.category.5"
+      ]
+    },
+    {
+      "scheme": "accessible-first",
+      "rule": "@",
+      "tokens": [
+        "color.status.danger"
+      ]
+    },
+    {
+      "scheme": "accessible-first",
+      "connection": "category-apart-from-status",
+      "tokens": [
+        "color.category.2",
+        "color.status.info"
+      ]
+    },
+    {
+      "scheme": "accessible-first",
+      "connection": "category-apart-from-status",
+      "tokens": [
+        "color.category.3",
+        "color.status.success"
+      ]
+    },
+    {
+      "scheme": "accessible-first",
+      "connection": "category-apart-from-status",
+      "tokens": [
+        "color.category.4",
+        "color.status.warning"
+      ]
+    },
+    {
+      "scheme": "accessible-first",
+      "connection": "fill-pairs-with-text",
+      "tokens": [
+        "color.status.success",
+        "color.surface.canvas"
+      ]
+    },
+    {
+      "scheme": "accessible-first",
+      "connection": "fill-pairs-with-text",
+      "tokens": [
+        "color.status.success",
+        "color.surface.default"
+      ]
+    },
+    {
+      "scheme": "accessible-first",
+      "connection": "fill-pairs-with-text",
+      "tokens": [
+        "color.status.warning",
+        "color.surface.canvas"
+      ]
+    },
+    {
+      "scheme": "accessible-first",
+      "connection": "fill-pairs-with-text",
+      "tokens": [
+        "color.status.warning",
+        "color.surface.default"
+      ]
+    },
+    {
+      "scheme": "accessible-first",
+      "connection": "hover-from-fill",
+      "tokens": [
+        "color.action.secondary.hover",
+        "color.action.secondary"
+      ]
+    },
+    {
+      "scheme": "accessible-first",
+      "connection": "icon-matches-label",
+      "tokens": [
+        "size.icon",
+        "type.label"
+      ]
+    },
+    {
+      "scheme": "accessible-first",
+      "connection": "sizes-step-apart",
+      "tokens": [
+        "type.body.font-size",
+        "type.caption.font-size"
+      ]
+    },
+    {
+      "scheme": "accessible-first",
+      "connection": "sizes-step-apart",
+      "tokens": [
+        "type.data.font-size",
+        "type.caption.font-size"
+      ]
+    },
+    {
+      "scheme": "accessible-first",
+      "connection": "sizes-step-apart",
+      "tokens": [
+        "type.label.font-size",
+        "type.caption.font-size"
+      ]
+    },
+    {
+      "scheme": "accessible-first",
+      "connection": "sizes-step-apart",
+      "tokens": [
+        "type.title.font-size",
+        "type.heading.font-size"
+      ]
+    },
+    {
+      "scheme": "brand-expressive",
+      "rule": "@",
+      "tokens": [
+        "color.action.secondary"
+      ]
+    },
+    {
+      "scheme": "brand-expressive",
+      "rule": "@",
+      "tokens": [
+        "color.category.5"
+      ]
+    },
+    {
+      "scheme": "brand-expressive",
+      "connection": "category-apart-from-status",
+      "tokens": [
+        "color.category.2",
+        "color.status.info"
+      ]
+    },
+    {
+      "scheme": "brand-expressive",
+      "connection": "category-apart-from-status",
+      "tokens": [
+        "color.category.3",
+        "color.status.success"
+      ]
+    },
+    {
+      "scheme": "brand-expressive",
+      "connection": "category-apart-from-status",
+      "tokens": [
+        "color.category.4",
+        "color.status.warning"
+      ]
+    },
+    {
+      "scheme": "brand-expressive",
+      "connection": "danger-apart-from-primary",
+      "tokens": [
+        "color.action.danger",
+        "color.action.primary"
+      ]
+    },
+    {
+      "scheme": "brand-expressive",
+      "connection": "grays-from-neutral",
+      "tokens": [
+        "color.action.secondary",
+        "color.neutral.*"
+      ]
+    },
+    {
+      "scheme": "brand-expressive",
+      "connection": "grays-from-neutral",
+      "tokens": [
+        "color.action.secondary.hover",
+        "color.neutral.*"
+      ]
+    },
+    {
+      "scheme": "brand-expressive",
+      "connection": "hover-from-fill",
+      "tokens": [
+        "color.action.secondary.hover",
+        "color.action.secondary"
+      ]
+    },
+    {
+      "scheme": "brand-expressive",
+      "connection": "sizes-step-apart",
+      "tokens": [
+        "type.label.font-size",
+        "type.caption.font-size"
+      ]
+    },
+    {
+      "scheme": "content-first",
+      "rule": "@",
+      "tokens": [
+        "color.action.secondary"
+      ]
+    },
+    {
+      "scheme": "content-first",
+      "rule": "@",
+      "tokens": [
+        "color.category.5"
+      ]
+    },
+    {
+      "scheme": "content-first",
+      "connection": "category-apart-from-status",
+      "tokens": [
+        "color.category.2",
+        "color.status.info"
+      ]
+    },
+    {
+      "scheme": "content-first",
+      "connection": "category-apart-from-status",
+      "tokens": [
+        "color.category.3",
+        "color.status.success"
+      ]
+    },
+    {
+      "scheme": "content-first",
+      "connection": "category-apart-from-status",
+      "tokens": [
+        "color.category.4",
+        "color.status.warning"
+      ]
+    },
+    {
+      "scheme": "content-first",
+      "connection": "hover-from-fill",
+      "tokens": [
+        "color.action.secondary.hover",
+        "color.action.secondary"
+      ]
+    },
+    {
+      "scheme": "content-first",
+      "connection": "icon-matches-label",
+      "tokens": [
+        "size.icon",
+        "type.label"
+      ]
+    },
+    {
+      "scheme": "dense-data",
+      "rule": "@",
+      "tokens": [
+        "color.action.secondary"
+      ]
+    },
+    {
+      "scheme": "dense-data",
+      "rule": "@",
+      "tokens": [
+        "color.category.5"
+      ]
+    },
+    {
+      "scheme": "dense-data",
+      "connection": "category-apart-from-status",
+      "tokens": [
+        "color.category.2",
+        "color.status.info"
+      ]
+    },
+    {
+      "scheme": "dense-data",
+      "connection": "category-apart-from-status",
+      "tokens": [
+        "color.category.3",
+        "color.status.success"
+      ]
+    },
+    {
+      "scheme": "dense-data",
+      "connection": "category-apart-from-status",
+      "tokens": [
+        "color.category.4",
+        "color.status.warning"
+      ]
+    },
+    {
+      "scheme": "dense-data",
+      "connection": "hover-from-fill",
+      "tokens": [
+        "color.action.secondary.hover",
+        "color.action.secondary"
+      ]
+    },
+    {
+      "scheme": "dense-data",
+      "connection": "line-kinds-apart",
+      "tokens": [
+        "snug lines",
+        "open lines"
+      ]
+    },
+    {
+      "scheme": "dense-data",
+      "connection": "line-kinds-apart",
+      "tokens": [
+        "tight lines",
+        "snug lines"
+      ]
+    },
+    {
+      "scheme": "dense-data",
+      "connection": "sizes-step-apart",
+      "tokens": [
+        "type.body.font-size",
+        "type.caption.font-size"
+      ]
+    },
+    {
+      "scheme": "dense-data",
+      "connection": "sizes-step-apart",
+      "tokens": [
+        "type.body.font-size",
+        "type.label.font-size"
+      ]
+    },
+    {
+      "scheme": "dense-data",
+      "connection": "sizes-step-apart",
+      "tokens": [
+        "type.data.font-size",
+        "type.caption.font-size"
+      ]
+    },
+    {
+      "scheme": "dense-data",
+      "connection": "sizes-step-apart",
+      "tokens": [
+        "type.data.font-size",
+        "type.label.font-size"
+      ]
+    },
+    {
+      "scheme": "dense-data",
+      "connection": "sizes-step-apart",
+      "tokens": [
+        "type.heading.font-size",
+        "type.body.font-size"
+      ]
+    },
+    {
+      "scheme": "dense-data",
+      "connection": "sizes-step-apart",
+      "tokens": [
+        "type.heading.font-size",
+        "type.data.font-size"
+      ]
+    },
+    {
+      "scheme": "grammar",
+      "rule": "default-taken-by-no-scheme",
+      "tokens": [
+        "badge/danger/label"
+      ]
+    },
+    {
+      "scheme": "grammar",
+      "rule": "default-taken-by-no-scheme",
+      "tokens": [
+        "badge/info/label"
+      ]
+    },
+    {
+      "scheme": "grammar",
+      "rule": "default-taken-by-no-scheme",
+      "tokens": [
+        "badge/success/label"
+      ]
+    },
+    {
+      "scheme": "grammar",
+      "rule": "default-taken-by-no-scheme",
+      "tokens": [
+        "badge/warning/label"
+      ]
+    },
+    {
+      "scheme": "grammar",
+      "rule": "default-taken-by-no-scheme",
+      "tokens": [
+        "combobox/chips/focus-ring-invalid"
+      ]
+    },
+    {
+      "scheme": "grammar",
+      "rule": "default-taken-by-no-scheme",
+      "tokens": [
+        "context-menu/item/label/destructive-highlight"
+      ]
+    },
+    {
+      "scheme": "grammar",
+      "rule": "default-taken-by-no-scheme",
+      "tokens": [
+        "input-group/focus-ring-invalid"
+      ]
+    },
+    {
+      "scheme": "grammar",
+      "rule": "default-taken-by-no-scheme",
+      "tokens": [
+        "input-otp/slot/focus-ring-invalid"
+      ]
+    },
+    {
+      "scheme": "grammar",
+      "rule": "default-taken-by-no-scheme",
+      "tokens": [
+        "menubar/item/label/destructive-highlight"
+      ]
+    },
+    {
+      "scheme": "grammar",
+      "rule": "default-taken-by-no-scheme",
+      "tokens": [
+        "native-select/focus-ring-invalid"
+      ]
+    },
+    {
+      "scheme": "grammar",
+      "rule": "default-taken-by-no-scheme",
+      "tokens": [
+        "radio-group/item/radius"
+      ]
+    },
+    {
+      "scheme": "grammar",
+      "rule": "default-taken-by-no-scheme",
+      "tokens": [
+        "slider/thumb/radius"
+      ]
+    },
+    {
+      "scheme": "grammar",
+      "rule": "default-taken-by-no-scheme",
+      "tokens": [
+        "switch/thumb/radius"
+      ]
+    },
+    {
+      "scheme": "grammar",
+      "rule": "default-taken-by-no-scheme",
+      "tokens": [
+        "textarea/focus-ring-invalid"
+      ]
+    },
+    {
+      "scheme": "multi-brand",
+      "rule": "@",
+      "tokens": [
+        "color.action.secondary"
+      ]
+    },
+    {
+      "scheme": "multi-brand",
+      "connection": "category-apart-from-status",
+      "tokens": [
+        "color.category.4",
+        "color.status.info"
+      ]
+    },
+    {
+      "scheme": "multi-brand",
+      "connection": "category-apart-from-status",
+      "tokens": [
+        "color.category.5",
+        "color.status.success"
+      ]
+    },
+    {
+      "scheme": "multi-brand",
+      "connection": "danger-apart-from-primary",
+      "tokens": [
+        "color.action.danger",
+        "color.action.primary"
+      ]
+    },
+    {
+      "scheme": "multi-brand",
+      "connection": "hover-from-fill",
+      "tokens": [
+        "color.action.secondary.hover",
+        "color.action.secondary"
+      ]
+    },
+    {
+      "scheme": "multi-brand",
+      "connection": "sizes-step-apart",
+      "tokens": [
+        "type.body.font-size",
+        "type.caption.font-size"
+      ]
+    },
+    {
+      "scheme": "multi-brand",
+      "connection": "sizes-step-apart",
+      "tokens": [
+        "type.body.font-size",
+        "type.label.font-size"
+      ]
+    },
+    {
+      "scheme": "multi-brand",
+      "connection": "sizes-step-apart",
+      "tokens": [
+        "type.data.font-size",
+        "type.caption.font-size"
+      ]
+    },
+    {
+      "scheme": "multi-brand",
+      "connection": "sizes-step-apart",
+      "tokens": [
+        "type.data.font-size",
+        "type.label.font-size"
+      ]
+    },
+    {
+      "scheme": "multi-brand",
+      "connection": "sizes-step-apart",
+      "tokens": [
+        "type.heading.font-size",
+        "type.body.font-size"
+      ]
+    },
+    {
+      "scheme": "multi-brand",
+      "connection": "sizes-step-apart",
+      "tokens": [
+        "type.heading.font-size",
+        "type.data.font-size"
+      ]
+    },
+    {
+      "scheme": "multi-brand",
+      "connection": "sizes-step-apart",
+      "tokens": [
+        "type.title.font-size",
+        "type.heading.font-size"
+      ]
+    },
+    {
+      "scheme": "multi-brand",
+      "rule": "surface-corner",
+      "tokens": [
+        "radius.surface"
+      ]
+    }
+  ]
+}

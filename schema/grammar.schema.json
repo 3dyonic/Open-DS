@@ -219,7 +219,7 @@
     },
     "component_keys": {
       "type": "array",
-      "description": "The shared component API. Every scheme defines a value for every key.",
+      "description": "The shared component API. Every scheme defines a value for every key its answers create.",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -249,10 +249,38 @@
             "description": "The semantic token path the key points to by default.",
             "examples": ["color.action.primary"]
           },
+          "on": {
+            "type": "string",
+            "pattern": "^color(\\.[a-z0-9-]+)+(\\.@)?$",
+            "description": "The fill the default sits on. The default's token names it, as a scheme's own token does, so the build turns a -on-light or -on-dark default into the one that fill's tone picks in each mode."
+          },
+          "created_by": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["question", "options"],
+            "description": "Marks a key that an answer creates. A scheme has the key only when its answer to question is one of options; any other scheme ships no value for it.",
+            "properties": {
+              "question": {
+                "type": "string",
+                "pattern": "^[a-z]+\\.[a-z0-9]+$",
+                "description": "The question id whose answer creates the key."
+              },
+              "options": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9-]+$"
+                },
+                "description": "The option ids that create the key."
+              }
+            }
+          },
           "replaced_by": {
             "type": "string",
             "pattern": "^[a-z-]+(/([a-z0-9-]+|@))+$",
-            "description": "A deprecated key: the key that replaces it. It stays one minor release as an alias of that key (OD-241)."
+            "description": "A deprecated key: the key that replaces it. It stays one minor release as an alias of that key."
           }
         }
       }
@@ -261,33 +289,201 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["description", "urgency", "tones", "keys"],
-      "description": "What each semantic key is for, written once for every scheme: intent, use, misuse with what to use instead, and the fills it may sit on with the contrast it must keep. Words only; values come from each scheme. The harness checks every rule.",
+      "description": "What each semantic key is for, written once for every scheme: intent, use, misuse with what to use instead, and the fills it may sit on with the contrast it must keep. Words only; values come from each scheme. Every rule is checked.",
       "properties": {
         "description": {
           "type": "string",
           "minLength": 1,
           "description": "What this list is and how to read it."
         },
-        "danger_apart": {
+        "connections": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["min_delta_e", "say", "why"],
-          "description": "How far apart the primary and danger fills stay, in every brand and mode (OD-222).",
+          "required": ["description", "items"],
+          "description": "How the tokens of a scope connect: comes-from, pairs-with and stays-apart. Each one is checked.",
           "properties": {
-            "min_delta_e": {
-              "type": "number",
-              "exclusiveMinimum": 0,
-              "description": "The smallest color difference, ΔE in OKLab ×100."
-            },
-            "say": {
+            "description": {
               "type": "string",
               "minLength": 1,
-              "description": "The rule in a few words."
+              "description": "What the list holds."
             },
-            "why": {
-              "type": "string",
-              "minLength": 1,
-              "description": "Why the rule exists."
+            "items": {
+              "type": "array",
+              "description": "One entry for each connection.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "kind", "says"],
+                "description": "One connection between tokens.",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9-]+$",
+                    "description": "The connection's id."
+                  },
+                  "kind": {
+                    "enum": ["comes-from", "pairs-with", "stays-apart"],
+                    "description": "The kind of connection."
+                  },
+                  "tokens": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z-]+(\\.[a-z0-9*@-]+)+$"
+                    },
+                    "description": "The tokens the connection holds for; * stands for one segment. For order, lowest first."
+                  },
+                  "from": {
+                    "description": "comes-from: the token or pattern the value comes from (@ is the token's own @). stays-apart: the tokens it stays apart from.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-z-]+(\\.[a-z0-9*@-]+)+$"
+                        }
+                      }
+                    ]
+                  },
+                  "match": {
+                    "enum": [
+                      "hue",
+                      "chain",
+                      "scale",
+                      "line-kind",
+                      "base-multiple",
+                      "rhythm",
+                      "equals",
+                      "control-scale"
+                    ],
+                    "description": "comes-from: hue means the same hue scale; chain means the value reads the from token on its way; scale means a type size is base × ratio^step of the scheme's type record; line-kind means a line height is the ratio of its role's line kind; base-multiple means a gap or inset is the spacing base × its use case's multiple; rhythm means a component spacing step is 4px × its multiplier × the scheme's rhythm; control-scale means a control height is the default ± a step of the scheme's control scale; equals means a length is its from token."
+                  },
+                  "steps": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "comes-from: how many steps on from its source it sits."
+                  },
+                  "pairs": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "pairs-with: the grammar list that names the pairs."
+                  },
+                  "promise": {
+                    "type": "array",
+                    "description": "pairs-with: the step promise. Steps this far apart give at least this contrast.",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["apart", "contrast"],
+                      "description": "One step distance and the contrast it promises.",
+                      "properties": {
+                        "apart": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "description": "The distance between two step numbers."
+                        },
+                        "contrast": {
+                          "type": "number",
+                          "minimum": 1,
+                          "description": "The WCAG contrast ratio the distance promises."
+                        }
+                      }
+                    }
+                  },
+                  "by": {
+                    "enum": [
+                      "hue",
+                      "delta-e",
+                      "order",
+                      "ratio-step",
+                      "kind-gap",
+                      "holds-line",
+                      "at-least",
+                      "rendered-stroke"
+                    ],
+                    "description": "stays-apart: hue means no shared hue scale; delta-e means a color difference; order means a lightness order; ratio-step means a text size is at least one ratio step above the size on the step below; kind-gap means the line kinds keep min_apart between their ratios; at-least means a length is at least times × its from token. pairs-with: holds-line means each from box is at least the line height of the tokens' role; at-least as for stays-apart; rendered-stroke means a stroke drawn on grid renders at least min_px at its from icon size."
+                  },
+                  "min_delta_e": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "stays-apart by delta-e: the smallest color difference, ΔE in OKLab ×100."
+                  },
+                  "min_apart": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "stays-apart by kind-gap: the smallest gap between two line kind ratios."
+                  },
+                  "times": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "at-least: how many times its from token a length is at least. 1 when left out."
+                  },
+                  "grid": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "rendered-stroke: the grid in px the icon set is drawn on."
+                  },
+                  "min_px": {
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "description": "rendered-stroke: the thinnest rendered line in px."
+                  },
+                  "modes": {
+                    "type": "array",
+                    "items": {
+                      "enum": ["light", "dark"]
+                    },
+                    "description": "The modes the connection holds in. All modes when left out."
+                  },
+                  "says": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The connection in plain words."
+                  },
+                  "why": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Why the connection exists."
+                  },
+                  "also": {
+                    "type": "array",
+                    "description": "pairs-with: fills that hold a text but state no tone, each with the text that sits on it.",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["fills", "text", "says"],
+                      "description": "Fills and the one text that sits on them.",
+                      "properties": {
+                        "fills": {
+                          "type": "array",
+                          "minItems": 1,
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[a-z-]+(\\.[a-z0-9*@-]+)+$"
+                          },
+                          "description": "The fills; * stands for one segment."
+                        },
+                        "text": {
+                          "type": "string",
+                          "pattern": "^color(\\.[a-z0-9-]+)+$",
+                          "description": "The text token that sits on each fill. Its pair contrast is the floor."
+                        },
+                        "says": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "Why this text sits on these fills."
+                        }
+                      }
+                    }
+                  }
+                }
+              }
             }
           }
         },
@@ -295,7 +491,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["description", "steps", "grays"],
-          "description": "The neutral scale and the menu of grays it can point at (OD-228).",
+          "description": "The neutral scale and the menu of grays it can point at.",
           "properties": {
             "description": {
               "type": "string",
@@ -308,6 +504,23 @@
                 "type": "string"
               },
               "description": "The steps of color.neutral."
+            },
+            "floor": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["step", "description"],
+              "description": "The optional step below 0 that a scheme adds when its dark canvas sits on step 0, so dark wells sit below the page.",
+              "properties": {
+                "step": {
+                  "const": "floor",
+                  "description": "The step's name in color.neutral and in the gray's dark ramp."
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "What the floor is for, how it is derived, and what it names in light."
+                }
+              }
             },
             "grays": {
               "type": "array",
@@ -341,7 +554,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["description", "sets", "fills"],
-          "description": "How foregrounds pair with fills (OD-222). Each fill states its tone, light or dark, per brand and mode. What sits on it comes from color.on-light or color.on-dark.",
+          "description": "How foregrounds pair with fills. Each fill states its tone, light or dark, per brand and mode. What sits on it comes from color.on-light or color.on-dark.",
           "properties": {
             "description": {
               "type": "string",
@@ -401,7 +614,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["description", "tokens"],
-          "description": "The few colors that show a theme at a glance, listed on each scheme's Themes page (OD-223).",
+          "description": "The few colors that show a theme at a glance, listed on each scheme's Themes page.",
           "properties": {
             "description": {
               "type": "string",
@@ -529,8 +742,222 @@
                 "type": "string",
                 "minLength": 1,
                 "description": "Why this key has no contrast minimum, when contrast is null."
+              },
+              "variant": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "The key's own rule for its slot on its hue scale, in the shape of a semantics.variants item: a step, or from and steps. It replaces the rule of the variant its last part names, for this key only.",
+                "oneOf": [
+                  {
+                    "required": ["step"],
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": ["from"]
+                        },
+                        {
+                          "required": ["steps"]
+                        }
+                      ]
+                    }
+                  },
+                  {
+                    "required": ["from", "steps"],
+                    "not": {
+                      "required": ["step"]
+                    }
+                  }
+                ],
+                "properties": {
+                  "step": {
+                    "type": "string",
+                    "pattern": "^[0-9]+$",
+                    "description": "The step of its hue scale the part sits at, such as 600."
+                  },
+                  "from": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The part this one moves from, such as @ for hover."
+                  },
+                  "steps": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "How many steps on from the from part it sits."
+                  }
+                }
               }
             }
+          }
+        },
+        "variants": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["description", "items"],
+          "description": "The meaning of each semantic name ending, such as subtle.",
+          "properties": {
+            "description": {
+              "type": "string",
+              "minLength": 1,
+              "description": "What the list holds, in one sentence."
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "says"],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The last part of a semantic name, such as subtle or @."
+                  },
+                  "says": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "What the part means, in plain words. The token map shows it."
+                  },
+                  "step": {
+                    "type": "string",
+                    "pattern": "^[0-9]+$",
+                    "description": "The step of its hue scale the part sits at, such as 600."
+                  },
+                  "from": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The part this one moves from, such as @ for hover."
+                  },
+                  "steps": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "How many steps on from the from part it sits."
+                  }
+                },
+                "description": "One name ending and its meaning."
+              },
+              "description": "One entry for each name ending."
+            }
+          }
+        },
+        "groups": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["description", "items"],
+          "description": "The meaning of each group of a semantic name, such as color.category.",
+          "properties": {
+            "description": {
+              "type": "string",
+              "minLength": 1,
+              "description": "What the list holds, in one sentence."
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "says"],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A group of a semantic name, such as color.category."
+                  },
+                  "says": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "What the part means, in plain words. The token map shows it."
+                  }
+                },
+                "description": "One name group and its meaning."
+              },
+              "description": "One entry for each name group."
+            }
+          }
+        }
+      }
+    },
+    "reason_form": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["description", "form", "parts"],
+      "description": "The form every reason takes: the job, how the property does it, what people get and which decision sets it.",
+      "properties": {
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What the form is for."
+        },
+        "form": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The form, with each part in angle brackets."
+        },
+        "from_above": {
+          "type": "string",
+          "minLength": 1,
+          "description": "How a reason for a value set from above (a scale, a relation, inheritance) fills the form."
+        },
+        "parts": {
+          "type": "array",
+          "minItems": 1,
+          "description": "The parts a reason must have, each found by its marker words.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "marker", "says"],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z-]+$",
+                "description": "The part's id, for example job."
+              },
+              "marker": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The words that open the part, for example in order to."
+              },
+              "says": {
+                "type": "string",
+                "minLength": 1,
+                "description": "What the part says."
+              }
+            }
+          }
+        }
+      }
+    },
+    "trace": {
+      "type": "array",
+      "description": "The trace rules: for one kind of semantic token, the grammar questions whose answers decide it. The trace engine (cli/src/trace.mjs) links every value it names to those answers, so no value rests on no decision. A rule names one kind of token, never a whole scope.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["tokens", "follows", "says"],
+        "properties": {
+          "tokens": {
+            "type": "array",
+            "minItems": 1,
+            "description": "The tokens the rule names. The first rule that names a token is the one that applies.",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z*][a-z0-9*_-]*(\\.[a-z0-9*_@-]+)+$",
+              "description": "A token name; * stands for one segment, for example type.*.font-size."
+            }
+          },
+          "follows": {
+            "type": "array",
+            "minItems": 1,
+            "description": "The questions whose answers decide these tokens.",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z-]+\\.[a-z0-9-]+$",
+              "description": "A grammar question id, for example typography.values."
+            }
+          },
+          "says": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Why each question decides these tokens, in plain words."
           }
         }
       }
@@ -798,7 +1225,7 @@
               },
               "anatomy": {
                 "type": "object",
-                "description": "The component's parts (OD-229): the drawing, every part with its roles, and the cards that follow each decision to its part. Its Anatomy reference page is generated from it."
+                "description": "The component's parts: the drawing, every part with its roles, and the cards that follow each decision to its part. Its Anatomy reference page is generated from it."
               }
             }
           }
@@ -809,7 +1236,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["description", "rules"],
-      "description": "Rules every scheme's primitives (the options) follow, so each option looks clearly different from the others. The harness checks them and the agent context carries them.",
+      "description": "Rules every scheme's primitives (the options) follow, so each option looks clearly different from the others. The agent context carries them.",
       "properties": {
         "description": {
           "type": "string",
@@ -820,7 +1247,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["say", "why", "except"],
-          "description": "Only the options something reads (OD-222): every primitive outside the listed groups is read by a semantic, a theme, a component key or another primitive.",
+          "description": "Only the options something reads: every primitive outside the listed groups is read by a semantic, a theme, a component key or another primitive.",
           "properties": {
             "say": {
               "type": "string",
@@ -884,9 +1311,66 @@
         }
       }
     },
+    "shared_primitives": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["description", "tokens"],
+      "description": "Primitives every scheme shares, written once. The loader adds each group to every scheme's tokens.primitive, and saving a scheme leaves them out.",
+      "properties": {
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300,
+          "description": "What the shared primitives are, in one sentence."
+        },
+        "tokens": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["z-index"],
+          "description": "The shared primitive groups, by name.",
+          "properties": {
+            "z-index": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["$description"],
+              "minProperties": 2,
+              "description": "The stack order steps the layer tokens pick from, the same in every scheme.",
+              "properties": {
+                "$description": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200,
+                  "description": "What the group holds."
+                }
+              },
+              "patternProperties": {
+                "^[1-9][0-9]{0,5}$": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["$type", "$value"],
+                  "description": "One step. Its name is its value, so z-index.1100 holds 1100.",
+                  "properties": {
+                    "$type": {
+                      "const": "number",
+                      "description": "DTCG type: a plain number."
+                    },
+                    "$value": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 999999,
+                      "description": "The step value: the number its name says."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "anatomy": {
       "type": "object",
-      "description": "The parts layer (OD-229): the roles a part can play, as the questions they answer.",
+      "description": "The parts layer: the roles a part can play, as the questions they answer.",
       "required": ["description", "roles"],
       "properties": {
         "description": {
@@ -917,6 +1401,163 @@
             }
           },
           "description": "The jobs a part can do for a person."
+        }
+      }
+    },
+    "mapping": {
+      "type": "array",
+      "description": "The decision mapping: each design property, the question that decides it, the semantic tokens it lives in and its jobs. A reason cites its token's deciding question from here; a token with no entry is untraced.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "property",
+          "title",
+          "scope",
+          "question",
+          "tokens",
+          "jobs"
+        ],
+        "properties": {
+          "property": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]+$",
+            "description": "The property's id."
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The property's name in plain words."
+          },
+          "scope": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The scope the property belongs to."
+          },
+          "question": {
+            "type": "string",
+            "pattern": "^[a-z-]+\\.[a-z0-9-]+$",
+            "description": "The grammar question whose answer decides this property."
+          },
+          "tokens": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z-]+(\\.[a-z0-9*@-]+)+$"
+            },
+            "description": "The semantic tokens the property lives in; * stands for one segment. Empty when no token carries it yet."
+          },
+          "rule": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The rule that makes the property's value, in plain words, such as size = base × ratio^step. The token map shows it as the token's rule."
+          },
+          "jobs": {
+            "type": "array",
+            "minItems": 1,
+            "description": "What the property does.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "title", "how"],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9-]+$",
+                  "description": "The job id, unique in its property, such as group-and-separate."
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The job in a few plain words. The token map shows it."
+                },
+                "how": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The relation or theory behind the job."
+                },
+                "also": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Other names the research gives the same job."
+                }
+              }
+            }
+          },
+          "roles": {
+            "type": "array",
+            "description": "The roles this property serves, in every scope on the decision graph, each with the parts of the reason form: role, job, how (from the job), what people get.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "role", "tokens", "jobs", "to", "gets"],
+              "description": "One role and the tokens that play it.",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9-]+$",
+                  "description": "The role's id, unique in the grammar."
+                },
+                "role": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The role in words, for 'We use <value> for <role>'."
+                },
+                "tokens": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z-]+(\\.[a-z0-9*@-]+)+$"
+                  },
+                  "description": "The semantic tokens that play the role; * stands for one segment."
+                },
+                "jobs": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z0-9-]+$"
+                  },
+                  "description": "The ids of the entry's jobs this role does. The first job gives the 'how'; a job named after a line kind (tight, snug, open) applies only to a token of that kind."
+                },
+                "to": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The job as a verb phrase, for 'in order to <job>'."
+                },
+                "gets": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "What people get, for 'So <what people get>'."
+                },
+                "always_on": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["why", "shaped_by"],
+                  "description": "Marks a role that every scheme ships, whatever it answers. No option creates it; the answers in shaped_by shape it.",
+                  "properties": {
+                    "why": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Why every scheme ships the role, as a clause that follows 'because'."
+                    },
+                    "shaped_by": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[a-z]+\\.[a-z0-9]+$"
+                      },
+                      "description": "The question ids whose answers shape the role. The reason cites these answers."
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       }
     }
@@ -955,7 +1596,7 @@
         "considers": {
           "type": "array",
           "minItems": 1,
-          "description": "What every answer must weigh (OD-245). Each scheme's answer says, for each one, how its choice meets it.",
+          "description": "What every answer must weigh. Each scheme's answer says, for each one, how its choice meets it.",
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -1006,6 +1647,42 @@
           "type": "string",
           "minLength": 1,
           "description": "What the option means when the label alone is not enough, for example the range a count word stands for."
+        },
+        "creates": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]+$"
+          },
+          "description": "The roles this option brings, by role id. An empty list means the option shapes roles but brings none."
+        },
+        "explain": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["goal", "how", "gives"],
+          "description": "Plain words that explain the option on a docs page, such as How the scale is built. {hue} stands for the name of the scale's color.",
+          "properties": {
+            "goal": {
+              "type": "string",
+              "minLength": 1,
+              "description": "What the option is for: a clause after 'We use <option> for the <hue> scale,', such as 'to give brand fills many strong steps'."
+            },
+            "how": {
+              "type": "string",
+              "minLength": 1,
+              "description": "One sentence: how the option does its job."
+            },
+            "gives": {
+              "type": "string",
+              "minLength": 1,
+              "description": "One sentence that starts with 'So': what people get."
+            },
+            "band": {
+              "type": "string",
+              "minLength": 1,
+              "description": "What the middle steps do, after 'Middle steps:'. Left out when the option draws no middle band, such as linear."
+            }
+          }
         }
       }
     },
@@ -1081,11 +1758,10 @@
         "questions": {
           "type": "array",
           "minItems": 5,
-          "maxItems": 5,
           "items": {
             "$ref": "#/$defs/scope-question"
           },
-          "description": "Exactly one question per method, in method order."
+          "description": "One question per method, in method order. A follow-up question refines one method question and sits right after it."
         },
         "owns": {
           "type": "array",
@@ -1095,7 +1771,10 @@
             "pattern": "^[a-z-]+(\\.[a-z-]+)*$"
           },
           "description": "Token paths this scope decides, for example type or size.icon. Every path exists in each scheme's tokens.",
-          "examples": [["type"], ["content"]]
+          "examples": [
+            ["type"],
+            ["content"]
+          ]
         },
         "lands_in": {
           "type": "array",
@@ -1115,13 +1794,529 @@
           },
           "description": "Situation ids that belong to this scope. Each scheme answers them with a usage rule."
         },
-        "hints": {
+        "use_cases": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["description", "level", "relation", "reach"],
+          "description": "The spacing scope only: the words that name a space token's use case. Every scheme's spacing record uses these words.",
+          "properties": {
+            "description": {
+              "type": "string",
+              "minLength": 1,
+              "description": "What a use case is and how a scheme uses the words."
+            },
+            "level": {
+              "$ref": "#/$defs/use-case-axis",
+              "description": "Where the space sits: inside one component or between components."
+            },
+            "relation": {
+              "$ref": "#/$defs/use-case-axis",
+              "description": "What the space does: separate parts, or pad a box around things."
+            },
+            "reach": {
+              "$ref": "#/$defs/use-case-axis",
+              "description": "Which way the space runs: along one line or between blocks."
+            }
+          }
+        },
+        "jobs": {
           "type": "array",
-          "description": "Rules of thumb this scope's decisions taught (OD-230): hints for the next decision, for people and agents.",
+          "minItems": 1,
+          "description": "The spacing scope only: the job of each spacing property and how the property does it. A token can serve more than one job; its reason names the first job that names it.",
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["id", "when", "do", "why", "from"],
+            "required": ["id", "tokens", "property", "job", "how"],
+            "description": "One spacing property, its job and how it does the job.",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z-]+$",
+                "description": "The property id, for example gap."
+              },
+              "tokens": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z*][a-z0-9*_-]*(\\.[a-z0-9*_@-]+)+$",
+                  "description": "A token name; * stands for one segment."
+                },
+                "description": "The tokens this property sets."
+              },
+              "property": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The property's name as a reason says it, for example Distance."
+              },
+              "job": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The job the property serves, as a reason names it after in order to."
+              },
+              "how": {
+                "type": "string",
+                "minLength": 1,
+                "description": "How the property does the job, as a reason says it after does this by."
+              }
+            }
+          }
+        },
+        "properties": {
+          "type": "array",
+          "description": "The design properties this scope's tokens carry, for example a corner or a shadow: the jobs each property does and how it does each. Every reason for one of its tokens names one of these jobs.",
+          "items": {
+            "type": "object",
+            "description": "One property: the tokens that carry it, how it works and its jobs.",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "title",
+              "description",
+              "tokens",
+              "works_by",
+              "jobs"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z-]+$",
+                "description": "A short id, for example corner."
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The property's name in plain words."
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "description": "What the property is, for a person or an agent."
+              },
+              "tokens": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z-]+(\\.[a-z0-9*-]+)+$",
+                  "description": "A token name; * stands for one segment."
+                },
+                "description": "The semantic tokens that carry this property."
+              },
+              "works_by": {
+                "type": "string",
+                "minLength": 1,
+                "description": "How the property works in general, for example the curvature of the edge."
+              },
+              "jobs": {
+                "type": "array",
+                "minItems": 1,
+                "description": "The jobs the property does. A reason names its job by the job's id.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["id", "description", "how"],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-z-]+$",
+                      "description": "The job in one word, as reasons name it, for example nesting."
+                    },
+                    "description": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "What the job is."
+                    },
+                    "how": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "How the property does this job."
+                    },
+                    "source": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "Where the job comes from: research, a standard, or a brand convention named as one."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "relations": {
+          "type": "array",
+          "description": "How each of this scope's tokens is set: decided by answers, or derived from other tokens by a relation. Each scheme records which relation each token follows (scheme.relations), and cli/src/shape-elevation.mjs checks the record against the values.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "tokens", "check", "follows", "jobs", "says"],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z-]+$",
+                "description": "The relation's id; scheme records name it."
+              },
+              "kind": {
+                "enum": ["comes-from", "pairs-with", "stays-apart"],
+                "description": "The decision graph's kind of connection, for a relation that ties the token to another token. A relation without a kind is the token's rule."
+              },
+              "tokens": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z-]+(\\.[a-z0-9-]+)+$",
+                  "description": "A semantic token name."
+                },
+                "description": "The tokens this relation sets. Every scheme records each of them."
+              },
+              "check": {
+                "enum": [
+                  "decided",
+                  "minus",
+                  "equal-unless-pill",
+                  "equal-or-own",
+                  "next-step",
+                  "fixed",
+                  "layer-step",
+                  "dark-same-shape"
+                ],
+                "description": "How the checker verifies it. decided: set by answers. minus: the record's from less its minus. equal-unless-pill: equals from, or the record's box corner when from is a pill. equal-or-own: equals from, unless own_when gives it its own value. next-step: the next primitive step above from. fixed: always equals. layer-step: a shadow by layer, from by_answer and steps. dark-same-shape: the dark shadow keeps the light shape."
+              },
+              "follows": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z-]+\\.[a-z0-9-]+$",
+                  "description": "A grammar question id."
+                },
+                "description": "The answers that decide the tokens, directly or through the tokens they derive from."
+              },
+              "jobs": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z-]+$",
+                  "description": "A job id from the scope's properties."
+                },
+                "description": "The jobs of the property these tokens do."
+              },
+              "says": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The relation in plain words."
+              },
+              "count": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["question", "tokens", "options"],
+                "description": "For a decided token: a count answer that names how many sizes a set of tokens makes.",
+                "properties": {
+                  "question": {
+                    "type": "string",
+                    "description": "The count question, for example shape.count."
+                  },
+                  "tokens": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "description": "A semantic token name."
+                    },
+                    "description": "The tokens whose distinct sizes are counted."
+                  },
+                  "options": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "description": "Each answer option and the number of sizes it names."
+                  }
+                }
+              },
+              "own_when": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["question", "options"],
+                "description": "For equal-or-own: the answers that give the token a value of its own.",
+                "properties": {
+                  "question": {
+                    "type": "string",
+                    "description": "A grammar question id, for example shape.roles."
+                  },
+                  "options": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "description": "An option id."
+                    },
+                    "description": "The options that give the token its own value."
+                  }
+                }
+              },
+              "equals": {
+                "type": "string",
+                "description": "For fixed: the value the token always has, for example 2px."
+              },
+              "boundaries": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^component\\.",
+                  "description": "A component token path, for example component.tabs.list.border."
+                },
+                "description": "For a line: the component colors whose edge is the only cue that you can click or type there (the edge rule). Each reads color.border.strong and needs the floor's contrast against surface.default (WCAG 1.4.11)."
+              },
+              "floor": {
+                "type": "number",
+                "minimum": 1,
+                "description": "For boundaries: the contrast floor, for example 3."
+              },
+              "depth": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["raised", "base", "sunken"],
+                "description": "For dark-same-shape: the surfaces that show height by tone in dark mode. A raised surface lighter than the base, a floating one lighter than raised, and a sunken one darker, read as higher and lower; anything else is a finding.",
+                "properties": {
+                  "raised": {
+                    "type": "string",
+                    "description": "The raised surface, for example color.surface.raised."
+                  },
+                  "floating": {
+                    "type": "string",
+                    "description": "The floating surface, for example color.surface.floating: menus, dialogs and sheets. In dark it is lighter than the raised surface."
+                  },
+                  "base": {
+                    "type": "string",
+                    "description": "The base surface, for example color.surface.default."
+                  },
+                  "sunken": {
+                    "type": "string",
+                    "description": "The sunken surface, for example color.surface.sunken."
+                  },
+                  "ring": {
+                    "type": "string",
+                    "description": "The 1px ring of a raised or floating layer, for example color.border.raised. In dark it is a solid color, lighter than the raised and the floating surface."
+                  }
+                }
+              },
+              "floating": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z-]+(\\.[a-z0-9-]+)+$",
+                  "description": "A shadow token, for example elevation.overlay."
+                },
+                "description": "For dark-same-shape: the layers that float (menus, popovers, dialogs, toasts, tooltips). Only these cast a shade in dark; every other layer casts none there."
+              },
+              "by_answer": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["question", "options"],
+                "description": "For layer-step: which layers rise under each answer.",
+                "properties": {
+                  "question": {
+                    "type": "string",
+                    "description": "A grammar question id, for example elevation.roles."
+                  },
+                  "options": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "A token name."
+                      }
+                    },
+                    "description": "Each option and the tokens that cast a shadow under it."
+                  }
+                }
+              },
+              "steps": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "For layer-step: each layer's step on the scale. A higher step never casts a smaller offset or blur."
+              },
+              "quiet": {
+                "type": "array",
+                "description": "For a line: the component colors whose edge is not the only cue, so they stay faint (color.border.default), each with its reason.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["token", "why"],
+                  "description": "One faint line and why it may stay faint.",
+                  "properties": {
+                    "token": {
+                      "type": "string",
+                      "pattern": "^component\\.",
+                      "description": "A component token path, for example component.tabs.list.border."
+                    },
+                    "why": {
+                      "type": "string",
+                      "minLength": 1,
+                      "description": "What else shows that the part can be clicked or typed in, or why it cannot."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "families": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "description",
+            "question",
+            "by_option",
+            "moves",
+            "curves",
+            "items"
+          ],
+          "description": "The motion scope only: the motion families, the move types and the curve kinds. A scheme's family follows one answer; each family limits each duration and allows curve kinds per move. cli/src/motion.mjs checks every scheme.",
+          "properties": {
+            "description": {
+              "type": "string",
+              "minLength": 1,
+              "description": "What the families are and how a scheme gets one."
+            },
+            "question": {
+              "type": "string",
+              "pattern": "^[a-z-]+\\.[a-z0-9-]+$",
+              "description": "The grammar question whose answer picks the family, for example motion.roles."
+            },
+            "by_option": {
+              "type": "object",
+              "minProperties": 1,
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^[a-z-]+$",
+                "description": "A family id."
+              },
+              "description": "Each option of the question and the family it picks."
+            },
+            "moves": {
+              "type": "array",
+              "minItems": 1,
+              "description": "The move types. Each has one easing token in every scheme.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "token", "description"],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z-]+$",
+                    "description": "The move type, for example exit."
+                  },
+                  "token": {
+                    "type": "string",
+                    "pattern": "^motion\\.easing\\.[a-z-]+$",
+                    "description": "The easing token of this move."
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "When the move happens."
+                  }
+                }
+              }
+            },
+            "curves": {
+              "type": "array",
+              "minItems": 1,
+              "description": "The curve kinds a family can allow, each measured from the cubic Bézier.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "says"],
+                "properties": {
+                  "id": {
+                    "enum": [
+                      "ease-out",
+                      "strong-out",
+                      "accelerate",
+                      "overshoot"
+                    ],
+                    "description": "The curve kind; cli/src/motion.mjs measures it."
+                  },
+                  "says": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "How the kind is measured, in plain words."
+                  }
+                }
+              }
+            },
+            "items": {
+              "type": "array",
+              "minItems": 1,
+              "description": "The families.",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "title", "description", "max_ms", "curves"],
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z-]+$",
+                    "description": "The family id, for example productive."
+                  },
+                  "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The family's name."
+                  },
+                  "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "What the family is for and its limits, in plain words."
+                  },
+                  "max_ms": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "additionalProperties": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "The longest the duration may take, in milliseconds."
+                    },
+                    "description": "Duration token patterns and their limit; the first pattern that names a token applies."
+                  },
+                  "curves": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "enum": [
+                          "ease-out",
+                          "strong-out",
+                          "accelerate",
+                          "overshoot"
+                        ],
+                        "description": "A curve kind."
+                      },
+                      "description": "The curve kinds this move may take."
+                    },
+                    "description": "Each move type and the curve kinds it allows in this family."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "hints": {
+          "type": "array",
+          "description": "Rules of thumb this scope's decisions taught: hints for the next decision, for people and agents.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "when", "do", "why"],
             "properties": {
               "id": {
                 "type": "string",
@@ -1141,25 +2336,51 @@
               "measure": {
                 "type": "string",
                 "minLength": 1,
-                "description": "What to measure, when the hint can be measured; the harness checks the measured ones."
+                "description": "What to measure, when the hint can be measured. A measured hint is checked."
               },
               "why": {
                 "type": "string",
                 "minLength": 1,
                 "description": "Why, in plain words."
-              },
-              "from": {
-                "type": "array",
-                "minItems": 1,
-                "items": {
-                  "type": "string",
-                  "pattern": "^OD-\\d+$",
-                  "description": "A ticket key."
-                },
-                "description": "The decisions the hint came from."
               }
             }
           }
+        }
+      }
+    },
+    "use-case-axis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["description", "options"],
+      "description": "One axis of a spacing use case: its words, each with what it means.",
+      "properties": {
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What the axis says about a space."
+        },
+        "options": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "description"],
+            "description": "One word of the axis.",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z]+$",
+                "description": "The word, for example component."
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "description": "What the word means for a space."
+              }
+            }
+          },
+          "description": "The words a use case may use on this axis."
         }
       }
     },
@@ -1171,9 +2392,9 @@
       "properties": {
         "id": {
           "type": "string",
-          "pattern": "^[a-z]+\\.(roles|count|definition|values|lands)$",
-          "description": "Scope question id: <scope>.<method>.",
-          "examples": ["typography.values"]
+          "pattern": "^[a-z]+\\.(roles|count|definition|values|lands)(\\.[a-z-]+)?$",
+          "description": "Scope question id: <scope>.<method>, or <scope>.<method>.<name> for a follow-up question.",
+          "examples": ["typography.values", "color.definition.steps"]
         },
         "text": {
           "type": "string",

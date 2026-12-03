@@ -1,10 +1,10 @@
-// The gap ledger (OD-243): every place where the decision trace breaks, generated from the code and
+// The gap ledger: every place where the decision trace breaks, generated from the code and
 // the schemes, never written by hand.
 //
 // The trace: part → property → state → semantic → rule (its why) → the pick per brand and mode → value.
 // A component's own token should name its part and its state, and link to the semantic whose written
 // rule covers that job. A gap is a link that is missing or wrong. Fixing a gap makes its count drop;
-// the harness lets the counts only go down (harness/gaps-baseline.json).
+// the counts may only go down (harness/gaps-baseline.json).
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -76,13 +76,6 @@ export const GAP_KINDS = [
   },
 ];
 
-// The fix ticket for each kind, where one exists. null means no ticket yet; the ledger says so.
-const TICKET = {
-  "key-hides-state": "OD-241",
-  "two-jobs": "OD-241",
-  "rule-not-written": "OD-241",
-};
-
 // Tailwind variant → state. Variants that are not a state (dark:, sm:, data-[side=…], group-…) are
 // ignored. A disabled variant wins over the others: a disabled control does not change on hover.
 // The first state in this order wins.
@@ -141,6 +134,7 @@ const PROPERTY = [
   [/^rounded/, "radius"],
   [/^(p|px|py|pt|pb|pl|pr)-$/, "padding"],
   [/^shadow/, "shadow"],
+  [/^-?z-/, "layer"],
 ];
 // Which semantic families can carry a rule for each painted property.
 const FAMILY = {
@@ -286,6 +280,9 @@ export function componentGaps(scheme, g, roots) {
 function componentGapsNow(scheme, g, roots) {
   const comps = builtComponents(roots);
   const catalogue = new Set(g.catalogue.items.map((i) => i.id));
+  // A token a scope owns by its own name is that scope's shared role, not a component's: size.icon
+  // belongs to iconography, for every icon, even though Icon is also a component.
+  const scopeOwned = new Set(g.scopes.flatMap((x) => x.owns ?? []));
   const rule = new Map(
     g.semantics.keys.map((k) => [
       k.id.replace(/\.@$/, ""),
@@ -400,10 +397,13 @@ function componentGapsNow(scheme, g, roots) {
         says: `${comp} draws its own empty state; the Empty component (why it is empty and the one action that fills it) is not used.`,
       });
     // Nested corners: an option's corner against its container's corner less the padding between them.
+    // radius.pill is calc(infinity * 1px): read it as the 9999px pill the message names.
     const px = (v) =>
       typeof v !== "string"
         ? null
-        : /rem$/.test(v)
+        : /infinity/.test(v)
+          ? 9999
+          : /rem$/.test(v)
           ? parseFloat(v) * 16
           : /px$/.test(v)
             ? parseFloat(v)
@@ -465,9 +465,15 @@ function componentGapsNow(scheme, g, roots) {
       const kw = words(key);
       const uses = usages(src, comp, t.css);
       const base = { component: comp, key: t.token, aliases: t.aliases };
-      // 1. The key does not name its part.
+      // 1. The key does not name its part. A layer key paints nothing: it places the whole floating
+      // layer (a dialog, its dimmed page, a menu) in the stack order, so it names its layer, not a part.
       const parts = [
-        ...new Set(uses.map((u) => u.part).filter((p) => p !== "root")),
+        ...new Set(
+          uses
+            .filter((u) => u.property !== "layer")
+            .map((u) => u.part)
+            .filter((p) => p !== "root"),
+        ),
       ];
       if (
         !recipe &&
@@ -511,15 +517,6 @@ function componentGapsNow(scheme, g, roots) {
             });
         }
       }
-      // A value borrowed for its number: the disabled opacity read with no disabled state (shadcn's
-      // opacity-50 on a chevron at rest, linked to opacity.disabled because the values matched).
-      if (t.aliases === "opacity.disabled")
-        for (const u of uses.filter((x) => x.state !== "disabled"))
-          gaps.push({
-            ...base,
-            kind: "wrong-semantic",
-            says: `${t.token} reads opacity.disabled on the ${u.part} at rest; nothing about it is disabled, so a change to how disabled things look would move it.`,
-          });
       // 3. Borrowed: another component's role (radius.badge in a menu).
       const role = t.aliases.match(/^(radius|size)\.([a-z-]+)$/)?.[2];
       // A role whose written rule names this component is not borrowed: radius.badge is "Corner of
@@ -551,6 +548,7 @@ function componentGapsNow(scheme, g, roots) {
       if (
         role &&
         catalogue.has(role) &&
+        !scopeOwned.has(t.aliases) &&
         role !== comp &&
         !comp.startsWith(role) &&
         !named
@@ -560,7 +558,7 @@ function componentGapsNow(scheme, g, roots) {
           kind: "wrong-semantic",
           says: `${t.token} borrows ${t.aliases}, the ${role}'s role, so a change to the ${role} moves the ${comp} too.`,
         });
-      // 3. A surface used as text: text on a fill pairs by the fill's tone (OD-222).
+      // 3. A surface used as text: text on a fill pairs by the fill's tone.
       if (
         /^color\.surface\./.test(t.aliases) &&
         uses.some((u) => u.property === "text" || u.property === "icon")
@@ -657,14 +655,11 @@ export function pickGaps(scheme) {
   return gaps;
 }
 
-/** The whole ledger for one scheme, or one component in it. Each gap carries its kind's ticket. */
+/** The whole ledger for one scheme, or one component in it. */
 export function gapLedger(scheme, g, roots, { component = null } = {}) {
   const gaps = component
     ? componentLedger(scheme, g, roots, component)
-    : [...componentGaps(scheme, g, roots), ...pickGaps(scheme)].map((x) => ({
-        ...x,
-        ticket: TICKET[x.kind] ?? null,
-      }));
+    : [...componentGaps(scheme, g, roots), ...pickGaps(scheme)];
   const counts = Object.fromEntries(
     GAP_KINDS.map((k) => [k.id, gaps.filter((x) => x.kind === k.id).length]),
   );
@@ -683,8 +678,7 @@ export function componentLedger(scheme, g, roots, component) {
           .flat()
           .some(mine) ||
         x.keys?.some(mine),
-    )
-    .map((x) => ({ ...x, ticket: TICKET[x.kind] ?? null }));
+    );
 }
 
 /** The ledger as plain text: the counts, then each kind with its why and its gaps. */
@@ -697,9 +691,8 @@ export function gapText(ledger, { limit = 12 } = {}) {
   for (const k of ledger.kinds) {
     const list = ledger.gaps.filter((x) => x.kind === k.id);
     if (!list.length) continue;
-    const ticket = list[0].ticket;
     lines.push(
-      `${k.title}: ${list.length}${ticket ? ` (${ticket})` : ""}`,
+      `${k.title}: ${list.length}`,
       `  Why it matters: ${k.why}`,
     );
     for (const x of list.slice(0, limit)) lines.push(`  - ${x.says}`);

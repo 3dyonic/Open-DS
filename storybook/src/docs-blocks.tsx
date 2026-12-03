@@ -3,8 +3,7 @@
 // component in the scheme being viewed.
 import { useOf } from "@storybook/addon-docs/blocks";
 import { useEffect, useState } from "react";
-import grammar from "../../schemes/grammar.json";
-import { SCHEMES, type SchemeData } from "./schemes";
+import { grammar, SCHEMES, type SchemeData } from "./schemes";
 
 type Meta = { component: string; situations: string[] };
 type Tree = Record<string, unknown>;
@@ -163,7 +162,7 @@ export function ComponentKeys() {
   );
 }
 
-// The docs site (OD-210): http://localhost:3000 next to `pnpm --dir docs start`, /docs on open-ds.dev.
+// The docs site: http://localhost:3000 next to `pnpm --dir docs start`, /docs on open-ds.dev.
 const DOCS = (
   (import.meta as unknown as { env?: Record<string, string> }).env?.STORYBOOK_DOCS_URL ?? "http://localhost:3000"
 ).replace(/\/$/, "");

@@ -1,7 +1,7 @@
-// This design system's sample content and inventory (scheme.json). Every story shows its own words,
+// This design system's sample content and inventory (build/scheme.json). Every story shows its own words,
 // data and status meanings, and says so when the system does not carry the component.
 import type { ReactNode } from "react";
-import scheme from "../scheme.json";
+import scheme from "../build/scheme.json";
 
 type Status = {
   label: string;
@@ -84,6 +84,14 @@ export function useVariant(
   );
 }
 
+/** Every variant this design system uses on an axis, so an example shows only its decisions. */
+export function useVariants(component: string, axis: string): string[] {
+  const item = data.inventory.in.find((i) => i.id === component);
+  return Object.entries(item?.variants?.[axis] ?? {})
+    .filter(([, d]) => !d.not_used)
+    .map(([v]) => v);
+}
+
 /** The tone a status label maps to, from its meaning in the scheme. */
 export const toneOf = (s: Samples, label: string) =>
   s.statuses.find((x) => x.label === label)?.meaning ?? "neutral";
@@ -121,7 +129,7 @@ export function Show({
   if (!data.inventory.in.some((i) => i.id === component)) {
     const out = data.inventory.out.find((i) => i.id === component);
     return (
-      <p className="max-w-xl border-l-[length:var(--border-width-focus)] border-[var(--color-border-strong)] pl-[var(--space-gap-group)] text-[var(--color-text-secondary)]">
+      <p className="max-w-xl border-l-[length:var(--focus-ring-width)] border-[var(--color-border-strong)] pl-[var(--space-gap-group)] text-[var(--color-text-secondary)]">
         {data.name} does not carry this component.{" "}
         {out?.why ?? "It is not in its inventory."}
       </p>

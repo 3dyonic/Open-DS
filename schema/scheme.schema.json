@@ -155,7 +155,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["description", "follows", "in", "out"],
-      "description": "The components this system carries: an output of the components answers, picked from the grammar catalogue. Every catalogue item is decided (OD-211): in, with why (a limited use says where it fits), or out, with the reason argued from the answers.",
+      "description": "The components this system carries: an output of the components answers, picked from the grammar catalogue. Every catalogue item is decided: in, with why (a limited use says where it fits), or out, with the reason argued from the answers.",
       "properties": {
         "description": {
           "type": "string",
@@ -285,7 +285,7 @@
               }
             }
           },
-          "description": "Every catalogue item not in the in list, each with why this design system leaves it out (OD-211), and what it uses instead."
+          "description": "Every catalogue item not in the in list, each with why this design system leaves it out, and what it uses instead."
         }
       }
     },
@@ -480,6 +480,125 @@
               "type": "string",
               "minLength": 1,
               "description": "A value that triggers the error."
+            },
+            "value": {
+              "type": "string",
+              "minLength": 1,
+              "description": "A valid value the person typed, for a filled field."
+            }
+          }
+        },
+        "choices": {
+          "type": "array",
+          "minItems": 2,
+          "description": "Choice cards: options that each have a title and a line that explains them.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label", "description"],
+            "properties": {
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The option's title."
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "description": "What the option does."
+              },
+              "illustrative": {
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "enum": ["label", "description"]
+                },
+                "description": "The fields that hold illustrative sample copy, not an owner fact or a real offer. Anatomy drawings mark them \"(sample)\"."
+              }
+            }
+          }
+        },
+        "search": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["placeholder", "query", "total", "results", "none"],
+          "description": "A search box with a count of results beside it.",
+          "properties": {
+            "placeholder": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The empty box's placeholder."
+            },
+            "query": {
+              "type": "string",
+              "minLength": 1,
+              "description": "What the person typed."
+            },
+            "total": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The count before a search, with its noun."
+            },
+            "results": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The count for the query, with its noun."
+            },
+            "none": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The count when nothing matches."
+            }
+          }
+        },
+        "chart": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["series", "ticks", "point"],
+          "description": "A bar chart with two series: the series names, the axis labels and one point's values.",
+          "properties": {
+            "series": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "The two series' names, for the legend and the tooltip."
+            },
+            "ticks": {
+              "type": "array",
+              "minItems": 6,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "description": "The labels along the axis, short enough for a tick."
+            },
+            "point": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["label", "values"],
+              "description": "The point the tooltip shows.",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "The point's axis label."
+                },
+                "values": {
+                  "type": "array",
+                  "minItems": 2,
+                  "maxItems": 2,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "description": "Each series' value at the point, as shown."
+                }
+              }
             }
           }
         },
@@ -604,7 +723,7 @@
             },
             "destroys": {
               "type": "boolean",
-              "description": "True when confirming destroys data, so the confirm is Button danger. False when it can be undone, so the confirm is Button primary (OD-222)."
+              "description": "True when confirming destroys data, so the confirm is Button danger. False when it can be undone, so the confirm is Button primary."
             }
           }
         },
@@ -706,7 +825,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["title", "marker", "messages", "attachment"],
-          "description": "A short conversation (OD-214), for the message, bubble, marker, attachment and message-scroller examples.",
+          "description": "A short conversation, for the message, bubble, marker, attachment and message-scroller examples.",
           "properties": {
             "title": {
               "type": "string",
@@ -776,6 +895,46 @@
         }
       }
     },
+    "shorthand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["description", "tokens"],
+      "description": "The shorthand of each semantic token: a headline and one line that say what the token does for people, in this scheme. The token map card shows it above the trace. It follows the scheme answers and the token why, and does not repeat the why.",
+      "properties": {
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "description": "What the shorthand texts are."
+        },
+        "tokens": {
+          "type": "object",
+          "description": "One shorthand per semantic token, by token id (color.status.warning, space.gap.tight).",
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z0-9-]+)+$"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["headline", "line"],
+            "description": "The shorthand of one token.",
+            "properties": {
+              "headline": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40,
+                "description": "A few plain words: what the token does for people. 40 characters at most."
+              },
+              "line": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 90,
+                "description": "One plain sentence that adds to the headline. 90 characters at most."
+              }
+            }
+          }
+        }
+      }
+    },
     "themes": {
       "type": "array",
       "minItems": 2,
@@ -814,12 +973,15 @@
         "properties": {
           "considers": {
             "type": "object",
-            "description": "For a question that lists what an answer must weigh (OD-245): how this answer meets each one, by its id.",
-            "additionalProperties": { "type": "string", "minLength": 1 }
+            "description": "For a question that lists what an answer must weigh: how this answer meets each one, by its id.",
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1
+            }
           },
           "question": {
             "type": "string",
-            "pattern": "^[a-z]+\\.(q\\d+|roles|count|definition|values|lands)$",
+            "pattern": "^[a-z]+\\.(q\\d+|roles|count|definition|values|lands)(\\.[a-z-]+)?$",
             "description": "Grammar question id."
           },
           "option": {
@@ -837,9 +999,46 @@
             "type": "array",
             "items": {
               "type": "string",
-              "pattern": "^[a-z]+\\.(q\\d+|roles|count|definition|values|lands)$"
+              "pattern": "^[a-z]+\\.(q\\d+|roles|count|definition|values|lands)(\\.[a-z-]+)?$"
             },
             "description": "Earlier question ids whose answers pulled this one."
+          }
+        }
+      }
+    },
+    "relations": {
+      "type": "array",
+      "description": "Which grammar relation each shape and elevation token follows, with its inputs. cli/src/shape-elevation.mjs checks each record against the values in every brand and mode.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["token", "relation"],
+        "properties": {
+          "token": {
+            "type": "string",
+            "pattern": "^[a-z-]+(\\.[a-z0-9-]+)+$",
+            "description": "The semantic token, for example radius.option."
+          },
+          "relation": {
+            "type": "string",
+            "pattern": "^[a-z-]+$",
+            "description": "The id of a relation in the grammar's shape or elevation scope."
+          },
+          "from": {
+            "type": "string",
+            "description": "The token this one derives from, for example radius.surface."
+          },
+          "minus": {
+            "type": "string",
+            "description": "For a minus relation: the token taken off, for example the panel's padding."
+          },
+          "box": {
+            "type": "string",
+            "description": "For equal-unless-pill: the corner a growing box takes when the control corner is a pill, as a primitive, for example radius.12."
+          },
+          "on": {
+            "type": "string",
+            "description": "For dark-same-shape: the surface the shadow falls on, for example color.surface.default."
           }
         }
       }
@@ -957,7 +1156,7 @@
                     "type": "object",
                     "additionalProperties": false,
                     "required": ["gray", "temperature", "why", "because"],
-                    "description": "The decision behind color.neutral (OD-228): which gray from the grammar's menu the neutral scale points at, and why.",
+                    "description": "The decision behind color.neutral: which gray from the grammar's menu the neutral scale points at, and why.",
                     "properties": {
                       "gray": {
                         "type": "string",
@@ -1034,18 +1233,17 @@
           "description": "Open DS decisions on a group that are not values.",
           "properties": {
             "open-ds": {
-              "description": "Open DS decisions on a group: how a hue's scales are generated, or the component spacing map's rhythm.",
+              "description": "Open DS decisions on a group: how a hue's scales are generated, the component spacing map's rhythm, the type scale, the spacing record or the control scale.",
               "anyOf": [
                 {
                   "type": "object",
                   "additionalProperties": false,
                   "required": ["generated", "light", "dark"],
-                  "description": "On a colored hue: how its scales are generated (OD-223). Each mode has a key color, kept exact at 600, and optional recorded adjustments per step.",
+                  "description": "On a colored hue: how its scales are generated. Each mode has a key color, kept exact at 600, and optional recorded adjustments per step.",
                   "properties": {
                     "generated": {
-                      "type": "string",
-                      "pattern": "^OD-\\d+$",
-                      "description": "The ticket that set the method."
+                      "const": true,
+                      "description": "The hue's scales are generated from its key colors."
                     },
                     "light": {
                       "$ref": "#/$defs/scaleSpec",
@@ -1059,6 +1257,15 @@
                 },
                 {
                   "$ref": "#/$defs/spacingMapSpec"
+                },
+                {
+                  "$ref": "#/$defs/typeScaleSpec"
+                },
+                {
+                  "$ref": "#/$defs/spacingUseCaseSpec"
+                },
+                {
+                  "$ref": "#/$defs/controlScaleSpec"
                 }
               ]
             }
@@ -1122,6 +1329,16 @@
               }
             }
           }
+        },
+        "held": {
+          "type": "object",
+          "description": "Steps that keep the shared curve when the contrast-graded curve is on, each with why: over-limit (the move is over its shift limit), relation (a relation gate would fail) or order (it sits between a held step and the end of the scale).",
+          "propertyNames": {
+            "pattern": "^(50|[1-9]00|950)$"
+          },
+          "additionalProperties": {
+            "enum": ["over-limit", "relation", "order"]
+          }
         }
       }
     },
@@ -1165,12 +1382,12 @@
             "open-ds": {
               "type": "object",
               "additionalProperties": false,
-              "description": "On a fill in a theme: its tone, which decides the text on it (OD-222, OD-227). On a component key: the fill it sits on, so the build picks its text by that fill's tone (OD-223).",
+              "description": "On a fill in a theme: its tone, which decides the text on it. On a component key: the fill it sits on, so the build picks its text by that fill's tone. On any semantic token or theme pick: a wait.",
               "properties": {
                 "why": {
                   "type": "string",
                   "minLength": 1,
-                  "description": "On a theme pick: why this step carries the semantic's rule in this brand and mode (OD-241, OD-243)."
+                  "description": "On a theme pick: why this step carries the semantic's rule in this brand and mode."
                 },
                 "generated": {
                   "const": true,
@@ -1179,7 +1396,10 @@
                 "because": {
                   "type": "array",
                   "minItems": 1,
-                  "items": { "type": "string", "pattern": "^[a-z]+\\.[a-z0-9-]+$" },
+                  "items": {
+                    "type": "string",
+                    "pattern": "^[a-z]+\\.[a-z0-9-]+$"
+                  },
                   "description": "On a theme pick: the answers the step follows from."
                 },
                 "tone": {
@@ -1195,17 +1415,26 @@
                   "type": "object",
                   "additionalProperties": false,
                   "required": ["for", "why"],
-                  "description": "A known shortfall on this fill, with the ticket that fixes it. The harness reports it.",
+                  "description": "A known shortfall on this token, on the semantic token or its theme pick, base or mode. It covers the token's connections and its rule. A break passes the gate only when the wait names who approved it; a wait with no approved_by is reported as a failure.",
                   "properties": {
                     "for": {
                       "type": "string",
-                      "pattern": "^OD-\\d+$",
-                      "description": "The ticket."
+                      "minLength": 1,
+                      "not": {
+                        "pattern": "\\b[A-Z][A-Z0-9]*-[0-9]+\\b"
+                      },
+                      "description": "What the wait is for, in plain words: the decision or the change that ends it. A tracker key such as AB-12 does not say it, so it fails."
                     },
                     "why": {
                       "type": "string",
                       "minLength": 1,
                       "description": "What falls short and why."
+                    },
+                    "approved_by": {
+                      "type": "string",
+                      "minLength": 1,
+                      "pattern": "\\S",
+                      "description": "The person, by name or role, who approved the wait. Only an approved wait lets a break pass."
                     }
                   }
                 },
@@ -1217,6 +1446,12 @@
                 "fixed": {
                   "const": true,
                   "description": "On a step of the component spacing map: it holds still in this scheme."
+                },
+                "x_height": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "maximum": 1,
+                  "description": "On a font family: its x-height as a share of the em, from the typeface metrics. A test computes the x-height of the smallest text from it."
                 }
               }
             }
@@ -1246,11 +1481,136 @@
         }
       }
     },
+    "typeScaleSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "base",
+        "ratio",
+        "steps",
+        "rounding",
+        "line-height",
+        "follows",
+        "why"
+      ],
+      "description": "On the type group: the decision the loader generates each role's size and line height from. A role's size is base × ratio^step, rounded by the rounding rule. Its line height is the ratio of its kind. The scheme file stores no size or line height next to it.",
+      "properties": {
+        "base": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 32,
+          "description": "The body size in px, at step 0. The typography.values answer sets it."
+        },
+        "ratio": {
+          "type": "number",
+          "minimum": 1.05,
+          "maximum": 2,
+          "description": "How much each step grows the size: one step up multiplies it by the ratio, one step down divides it."
+        },
+        "steps": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": -6,
+            "maximum": 12
+          },
+          "description": "Each role's step on the scale, by role id. Body is 0. Roles can share a step, so data and body can share 0."
+        },
+        "rounding": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["grid", "roles"],
+          "description": "How a size rounds to px. The roles named here snap to the grid; every other role rounds to whole px.",
+          "properties": {
+            "grid": {
+              "type": "integer",
+              "enum": [2, 4, 8],
+              "description": "The grid in px that the named roles snap to."
+            },
+            "roles": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$"
+              },
+              "description": "The role ids that snap to the grid, such as display, title and heading."
+            }
+          }
+        },
+        "line-height": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["tight", "open"],
+          "description": "The line height kinds, as ratios of the text size, and the roles that take each. Each role takes one kind.",
+          "properties": {
+            "tight": {
+              "$ref": "#/$defs/lineHeightKind",
+              "description": "For text that stays on one short line, such as headings and labels."
+            },
+            "snug": {
+              "$ref": "#/$defs/lineHeightKind",
+              "description": "Optional. For dense text that wraps rarely, such as table data and captions."
+            },
+            "open": {
+              "$ref": "#/$defs/lineHeightKind",
+              "description": "For text that wraps to several lines, such as body and captions."
+            }
+          }
+        },
+        "follows": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z-]+\\.[a-z0-9-]+$"
+          },
+          "description": "The answers the scale follows. Each size and line height it generates cites them in its generated reason."
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The reason for the base, the ratio and the line heights, in plain words."
+        }
+      }
+    },
+    "lineHeightKind": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ratio", "roles"],
+      "description": "One line height kind: its ratio of the text size, the roles that take it, and an optional grid for line boxes.",
+      "properties": {
+        "ratio": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 2,
+          "description": "The line height as a ratio of the text size."
+        },
+        "grid": {
+          "type": "integer",
+          "enum": [2, 4],
+          "description": "Optional. With a grid, the line height is a line box: size × ratio, snapped to this grid in px, as a length in rem."
+        },
+        "roles": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "description": "The role ids that take this line height."
+        }
+      }
+    },
     "spacingMapSpec": {
       "type": "object",
       "additionalProperties": false,
       "required": ["rhythm", "fixed", "because", "why"],
-      "description": "On the component spacing map (OD-235): the scheme's rhythm and the steps that hold still. The steps' values are generated from it.",
+      "description": "On the component spacing map: the scheme's rhythm and the steps that hold still. The steps' values are generated from it.",
       "properties": {
         "rhythm": {
           "type": "number",
@@ -1279,6 +1639,120 @@
           "type": "string",
           "minLength": 1,
           "description": "The reason, in plain words."
+        }
+      }
+    },
+    "spacingUseCaseSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["use-cases", "follows", "why"],
+      "description": "On the space group: the spacing record the loader generates the gaps and insets from. Each space token has a use case and a multiple; its value is base × multiple. The spacing.definition answer sets the base: 4px for small steps on a 4px grid, 8px for big even steps. The scheme file stores no value next to it.",
+      "properties": {
+        "use-cases": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "pattern": "^(gap|inset)\\.[a-z][a-z0-9-]*$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/spacingUseCase"
+          },
+          "description": "Each space token's use case and multiple, by its path under space, for example gap.tight."
+        },
+        "follows": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z-]+\\.[a-z0-9-]+$"
+          },
+          "description": "The answers the record follows. Each gap and inset it generates cites them in its generated reason."
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The reason for the base and the multiples, in plain words."
+        }
+      }
+    },
+    "spacingUseCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["level", "relation", "multiple"],
+      "description": "One space token's use case, in the words of the grammar's spacing use_cases, and its multiple of the base.",
+      "properties": {
+        "level": {
+          "enum": ["component", "layout"],
+          "description": "Component: inside one component. Layout: between components."
+        },
+        "relation": {
+          "enum": ["inner", "container"],
+          "description": "Inner: between parts of one thing. Container: the padding of a box around things."
+        },
+        "reach": {
+          "enum": ["inline", "section"],
+          "description": "Inline: along one line. Section: between blocks. Left out when the space works both along a line and between blocks."
+        },
+        "multiple": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 16,
+          "multipleOf": 0.5,
+          "description": "How many base steps the space is: whole or a half."
+        }
+      }
+    },
+    "controlScaleSpec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["default", "step", "steps", "follows", "why"],
+      "description": "On the size group: the control scale the loader generates the control heights and the row from. A control height is default + step × its step. A row is one default control tall. size.icon is not on it.",
+      "properties": {
+        "default": {
+          "type": "integer",
+          "minimum": 16,
+          "maximum": 96,
+          "description": "The default control height in px. The accessibility.values answer (the target size) sets it."
+        },
+        "step": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 16,
+          "description": "The px between two steps on the control scale."
+        },
+        "steps": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["compact", "large"],
+          "description": "The step of compact and large on the control scale. Default is step 0.",
+          "properties": {
+            "compact": {
+              "type": "integer",
+              "minimum": -4,
+              "maximum": -1,
+              "description": "Below default: a negative whole step."
+            },
+            "large": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4,
+              "description": "At or above default. 0 when the scheme has no hero action, so large equals default."
+            }
+          }
+        },
+        "follows": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z-]+\\.[a-z0-9-]+$"
+          },
+          "description": "The answers the scale follows. Each control height and the row it generates cite them in their generated reason."
+        },
+        "why": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The reason for the default and the step, in plain words."
         }
       }
     }

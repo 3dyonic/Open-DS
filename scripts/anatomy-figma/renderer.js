@@ -28,22 +28,53 @@ async function loadKit(library) {
   if (!mine.length) mine = all.filter((c) => norm(c.libraryName).includes(scheme) && norm(c.libraryName).includes("kit"));
   for (const c of mine)
     for (const v of await figma.teamLibrary.getVariablesInLibraryCollectionAsync(c.key)) vars.set(`${c.name}/${v.name}`, v.key);
+  if (vars.size) return vars;
+  // No library variables reach this file: use the file's own Semantic and Component collections, as in
+  // the kit file itself. A local variable is named "local:<id>" and read by id, not imported by key.
+  for (const c of await figma.variables.getLocalVariableCollectionsAsync()) {
+    if (!["Semantic", "Component"].includes(c.name)) continue;
+    for (const id of c.variableIds) {
+      const v = await figma.variables.getVariableByIdAsync(id);
+      if (v) vars.set(`${c.name}/${v.name}`, `local:${v.id}`);
+    }
+  }
   return vars;
 }
 async function renderAnatomy(SPEC, vars) {
-const report = { bound: {}, fallback: {}, crops: [] };
+const report = { bound: {}, fallback: {}, stale: {}, crops: [] };
 const imported = new Map();
+// A published kit can lag the scheme: a variable still aliases an older decision (a trigger corner on
+// radius-control after it moved to radius-element). Read what the kit variable gives, and skip it when
+// it differs from the scheme's value; the next variable in the chain, or the scheme's value, draws.
+const probe = figma.createRectangle();
+probe.name = "Open DS kit probe";
+const kitValue = (v) => {
+  try { return v.resolveForConsumer(probe).value; } catch (e) { return undefined; }
+};
+const differs = (kit, want) => {
+  if (kit === undefined || want === undefined || want === null) return false;
+  if (typeof want === "number") return Number.isFinite(want) && typeof kit === "number" && Math.abs(kit - want) > 0.5;
+  if (typeof want === "object" && "r" in want && kit && typeof kit === "object" && "r" in kit)
+    return ["r", "g", "b"].some((c) => Math.abs(kit[c] - want[c]) > 0.01);
+  return false;
+};
 async function kitVar(role) {
   const b = SPEC.bind[role];
   for (const n of b.kit) {
     const key = vars.get(n);
     if (!key) continue;
-    if (!imported.has(key)) imported.set(key, await figma.variables.importVariableByKeyAsync(key));
+    if (!imported.has(key))
+      imported.set(key, key.startsWith("local:") ? await figma.variables.getVariableByIdAsync(key.slice(6)) : await figma.variables.importVariableByKeyAsync(key));
+    const kit = kitValue(imported.get(key));
+    if (differs(kit, b.value)) {
+      report.stale[role] = `${n} gives ${typeof kit === "number" ? kit : JSON.stringify(kit)}; the scheme says ${typeof b.value === "number" ? b.value : JSON.stringify(b.value)}. Republish the kit.`;
+      continue;
+    }
     report.bound[role] = n;
     return imported.get(key);
   }
   // Shadows are effect styles in the kits, not variables: drawn from the scheme's value, not missing.
-  if (b.kind !== "shadow") report.fallback[role] = `${b.path} (kit has none of: ${b.kit.join(", ") || "-"})`;
+  if (b.kind !== "shadow" && !report.stale[role]) report.fallback[role] = `${b.path} (kit has none of: ${b.kit.join(", ") || "-"})`;
   return null;
 }
 const V = {};
@@ -166,7 +197,7 @@ function menu(rows, show, whole) {
       row.strokeAlign = "INSIDE";
       for (const w of ["strokeTopWeight", "strokeBottomWeight", "strokeLeftWeight", "strokeRightWeight"]) num(row, w, "focusWidth");
     }
-    const tone = r.tone === "danger" ? "destructive" : "itemLabel";
+    const tone = r.state === "disabled" ? "disabled" : r.tone === "danger" ? "destructive" : "itemLabel";
     if (r.icon) { const i = svg(r.icon, "iconSize", tone); row.appendChild(i); if (r.marks?.icon) marks.push([r.marks.icon, i, "top"]); }
     const label = text(r.label, "itemFontSize", tone);
     label.name = "Label";
@@ -175,7 +206,6 @@ function menu(rows, show, whole) {
     if (r.marks?.label) marks.push([r.marks.label, label, "top"]);
     if (r.shortcut) { const k = text(r.shortcut, "shortcutSize", "shortcutColor"); k.name = "Shortcut"; row.appendChild(k); if (r.marks?.shortcut) marks.push([r.marks.shortcut, k, "top"]); }
     if (r.chevron) { const ch = svg("chevron-right", "iconSize", "itemLabel"); row.appendChild(ch); if (r.marks?.chevron) marks.push([r.marks.chevron, ch, "top"]); }
-    if (r.state === "disabled") num(row, "opacity", "disabled");
     panel.appendChild(row);
     row.layoutSizingHorizontal = "FILL";
     for (const [k, n] of Object.entries(r.marks ?? {})) if (["row", "focus"].includes(k)) marks.push([n, row, "right"]);
@@ -387,7 +417,8 @@ function tnode(d, out, show) {
   if (d.h !== undefined && d.h !== "fill" && d.h !== "hug") setN(node, "height", d.h);
   if (d.opacity !== undefined) setN(node, "opacity", d.opacity);
   // A focus ring: a frame around the node, its offset as padding, its width and color as the stroke.
-  if (d.ring) {
+  // It is a state, so it shows on the stage and on the card that explains it, never on other cards.
+  if (d.ring && (!show || [].concat(d.ring.n ?? []).some((m) => show.has(m)))) {
     const r = createAutoLayout("HORIZONTAL", { name: "Focus ring" });
     // The gap between the node and the ring shows the offset color, when the decision names one.
     r.fills = d.ring.fill ? [paint(d.ring.fill)] : [];
@@ -561,5 +592,6 @@ let top = 0;
 for (const sct of sections) { sct.x = 0; sct.y = top; top += sct.height + GAP; }
 // Loose frames from the old layout (other schemes, drawn before sections) go below.
 for (const c of page.children) if (c.type !== "SECTION") { c.y = top; top += c.height + GAP; }
-return { ids, bound: report.bound, fallback: report.fallback, crops: report.crops };
+probe.remove();
+return { ids, bound: report.bound, fallback: report.fallback, stale: report.stale, crops: report.crops };
 }

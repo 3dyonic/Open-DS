@@ -24,6 +24,7 @@
   },
   "packageManager": "pnpm@10.33.4",
   "scripts": {
+    "generate": "node scripts/generate.mjs",
     "lint": "pnpm --dir site lint",
     "typecheck": "pnpm --dir site typecheck",
     "test": "pnpm --dir tokens build && pnpm --dir cli test && pnpm --dir harness test",
@@ -34,6 +35,8 @@
     "e2e:quick": "node scripts/e2e.mjs --quick",
     "test:package": "node scripts/test-package.mjs",
     "test:create": "node scripts/test-create.mjs",
+    "test:tools": "node scripts/test-agent-tools.mjs",
+    "test:site-fidelity": "pnpm --dir site build && node harness/design/fidelity.cjs",
     "shots": "node scripts/shots.mjs",
     "figma-kit": "node scripts/figma-kit.mjs",
     "figma-anatomy": "node scripts/figma-anatomy.mjs",
@@ -46,7 +49,8 @@
       "serialize-javascript@<7.1.3": "^7.1.3",
       "glob@>=9.0.0 <14.0.2": "^14.0.2",
       "minimatch@>=10.0.0 <11.0.1": "^11.0.1",
-      "uuid@<11.1.1": "^11.1.1"
+      "uuid@<11.1.1": "^11.1.1",
+      "websocket-driver@<0.8.3": "^0.8.3"
     }
   }
 }

@@ -8,12 +8,16 @@
 //
 //   node scripts/release.mjs status            what changed since the last release, and the bump it needs
 //   node scripts/release.mjs check             exit 1 if cli/package.json and cli/surface.json disagree
+//   node scripts/release.mjs plan              "none", or "<level> <next version>": what a deploy would release
+//                                              (the publish workflow runs this on a merge to master, then
+//                                              the level as a command, then commits the two files)
 //   node scripts/release.mjs <patch|minor|major>  bump the CLI and update the snapshot; refuses a too-small bump
 //
 // Needs the built tokens (pnpm --dir tokens build).
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { grammar, loadScheme, schemeIds } from "../cli/src/schemes.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const read = (...p) => readFileSync(join(root, ...p), "utf8");
@@ -22,10 +26,7 @@ const LEVELS = ["patch", "minor", "major"];
 
 /** The public surface now: sorted lists, one per kind. */
 export function surface() {
-  const ids = readdirSync(join(root, "schemes"))
-    .filter((f) => f.endsWith(".json") && f !== "grammar.json")
-    .map((f) => f.replace(/\.json$/, ""))
-    .sort();
+  const ids = schemeIds().slice().sort();
   if (!existsSync(join(root, "tokens", "dist", "index.json")))
     throw new Error("Build the tokens first: pnpm --dir tokens build");
   const vars = ids.flatMap((id) =>
@@ -44,12 +45,12 @@ export function surface() {
   return {
     schemes: ids,
     brands: ids.flatMap((id) =>
-      Object.keys(json("schemes", `${id}.json`).tokens.brands).map(
+      Object.keys(loadScheme(id).tokens.brands).map(
         (b) => `${id} ${b}`,
       ),
     ),
     css_variables: vars.sort(),
-    component_keys: json("schemes", "grammar.json")
+    component_keys: grammar()
       .component_keys.map((k) => k.id)
       .sort(),
     cli_commands: [
@@ -97,6 +98,15 @@ const bump = (version, level) => {
       : `${ma}.${mi}.${pa + 1}`;
 };
 
+/**
+ * What a deploy releases: null when the public surface is unchanged since the last release, else
+ * { level, next } with the smallest bump the change allows. A change that touches no surface releases
+ * nothing: a merge to master still deploys the site, and the CLI waits for a surface change.
+ */
+export function planOf(before, now, version) {
+  const d = diff(before, now, version);
+  return d.changed ? { level: d.needs, next: bump(version, d.needs) } : null;
+}
 /** The release level from one version to the next, or null when it is not a step up. */
 const levelOf = (from, to) => {
   const [a, b] = [from, to].map((v) => v.split(".").map(Number));
@@ -123,6 +133,16 @@ function main() {
       console.log(`  removed ${k}: ${v.join(", ")}`);
     for (const [k, v] of Object.entries(d.added))
       console.log(`  added ${k}: ${v.join(", ")}`);
+    return 0;
+  }
+  if (cmd === "plan") {
+    // Machine-readable, for the publish workflow. Between releases the package keeps the snapshot's version.
+    if (pkg.version !== snap.version)
+      throw new Error(
+        `cli/package.json (${pkg.version}) and cli/surface.json (${snap.version}) disagree.`,
+      );
+    const plan = planOf(snap.surface, now, snap.version);
+    console.log(plan ? `${plan.level} ${plan.next}` : "none");
     return 0;
   }
   if (cmd === "check") {
@@ -162,7 +182,7 @@ function main() {
     return 0;
   }
   console.error(
-    "Usage: node scripts/release.mjs status | check | patch | minor | major",
+    "Usage: node scripts/release.mjs status | plan | check | patch | minor | major",
   );
   return 1;
 }

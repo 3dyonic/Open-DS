@@ -223,7 +223,7 @@ function Sidebar({
       <div
         data-slot="sidebar-container"
         className={cn(
-          "fixed inset-y-0 z-10 hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-[var(--sidebar-container-duration)] ease-linear md:flex",
+          "fixed inset-y-0 z-[var(--sidebar-layer)] hidden h-svh w-(--sidebar-width) transition-[left,right,width] duration-[var(--sidebar-container-duration)] ease-linear md:flex",
           side === "left"
             ? "left-0 group-data-[collapsible=offcanvas]:left-[calc(var(--sidebar-width)*-1)]"
             : "right-0 group-data-[collapsible=offcanvas]:right-[calc(var(--sidebar-width)*-1)]",
@@ -284,7 +284,7 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
         "absolute inset-y-0 z-20 hidden w-4 -translate-x-1/2 transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:left-1/2 after:w-[var(--sidebar-rail-line-width)] hover:after:bg-[color:var(--sidebar-rail-line-hover)] sm:flex",
         "in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize",
         "[[data-side=left][data-state=collapsed]_&]:cursor-e-resize [[data-side=right][data-state=collapsed]_&]:cursor-w-resize",
-        "group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full hover:group-data-[collapsible=offcanvas]:bg-[color:var(--sidebar-rail-background-hover)]",
+        "group-data-[collapsible=offcanvas]:translate-x-0 group-data-[collapsible=offcanvas]:after:left-full hover:group-data-[collapsible=offcanvas]:bg-[color:var(--sidebar-rail-line-hover)]",
         "[[data-side=left][data-collapsible=offcanvas]_&]:-right-2",
         "[[data-side=right][data-collapsible=offcanvas]_&]:-left-2",
         className,
@@ -349,7 +349,10 @@ function SidebarSeparator({ className, ...props }: React.ComponentProps<typeof S
     <Separator
       data-slot="sidebar-separator"
       data-sidebar="separator"
-      className={cn("mx-[var(--sidebar-separator-margin-x)] w-auto bg-[color:var(--sidebar-separator-background)]", className)}
+      className={cn(
+        "mx-[var(--sidebar-separator-margin-x)] w-auto bg-[color:var(--sidebar-separator-background)]",
+        className,
+      )}
       {...props}
     />
   );
@@ -392,7 +395,7 @@ function SidebarGroupLabel({
       data-slot="sidebar-group-label"
       data-sidebar="group-label"
       className={cn(
-        "flex h-[var(--sidebar-group-label-height)] shrink-0 items-center rounded-[var(--sidebar-group-label-radius)] px-[var(--sidebar-group-label-padding-x)] text-[length:var(--sidebar-group-label-font-size)]/[var(--sidebar-group-label-line-height)] [font-weight:var(--sidebar-group-label-font-weight)] text-[color:var(--sidebar-group-label-label)] ring-[color:var(--sidebar-group-label-focus-ring)] outline-hidden transition-[margin,opacity] duration-[var(--sidebar-group-label-duration)] ease-linear [&>svg]:size-[var(--sidebar-group-label-icon-size)] [&>svg]:shrink-0 focus-visible:ring-[length:var(--sidebar-group-label-focus)] focus-visible:ring-[color:var(--sidebar-group-label-focus-ring-focus)] focus-visible:ring-offset-[length:var(--sidebar-group-label-focus-offset)] focus-visible:ring-offset-[color:var(--sidebar-group-label-focus-ring-offset-focus)]",
+        "flex h-[var(--sidebar-group-label-height)] shrink-0 items-center rounded-[var(--sidebar-group-label-radius)] px-[var(--sidebar-group-label-padding-x)] text-[length:var(--sidebar-group-label-font-size)]/[var(--sidebar-group-label-line-height)] [font-weight:var(--sidebar-group-label-font-weight)] text-[color:var(--sidebar-group-label-label)] ring-[color:var(--sidebar-group-label-focus-ring)] outline-hidden transition-[margin,opacity] duration-[var(--sidebar-group-label-duration)] ease-linear [&>svg]:size-[var(--sidebar-group-label-icon-size)] [&>svg]:shrink-0 focus-visible:ring-[length:var(--sidebar-group-label-focus)] focus-visible:ring-[color:var(--sidebar-group-label-focus-ring-focus)] focus-visible:ring-offset-[length:var(--sidebar-group-label-focus-offset)] focus-visible:ring-offset-[color:var(--sidebar-group-label-focus-ring-offset-color)]",
         "group-data-[collapsible=icon]:-mt-[var(--sidebar-group-label-height)] group-data-[collapsible=icon]:opacity-0",
         className,
       )}
@@ -413,7 +416,7 @@ function SidebarGroupAction({
       data-slot="sidebar-group-action"
       data-sidebar="group-action"
       className={cn(
-        "absolute top-3.5 right-3 flex aspect-square w-5 items-center justify-center rounded-[var(--sidebar-group-action-radius)] p-0 text-[color:var(--sidebar-group-action-label)] ring-[color:var(--sidebar-group-action-focus-ring)] outline-hidden transition-transform hover:bg-[color:var(--sidebar-group-action-background-hover)] [&>svg]:size-[var(--sidebar-group-action-icon-size)] [&>svg]:shrink-0 focus-visible:ring-[length:var(--sidebar-group-action-focus)] focus-visible:ring-[color:var(--sidebar-group-action-focus-ring-focus)] focus-visible:ring-offset-[length:var(--sidebar-group-action-focus-offset)] focus-visible:ring-offset-[color:var(--sidebar-group-action-focus-ring-offset-focus)]",
+        "absolute top-3.5 right-3 flex aspect-square w-5 items-center justify-center rounded-[var(--sidebar-group-action-radius)] p-0 text-[color:var(--sidebar-group-action-label)] ring-[color:var(--sidebar-group-action-focus-ring)] outline-hidden transition-transform hover:bg-[color:var(--sidebar-group-action-background-hover)] [&>svg]:size-[var(--sidebar-group-action-icon-size)] [&>svg]:shrink-0 focus-visible:ring-[length:var(--sidebar-group-action-focus)] focus-visible:ring-[color:var(--sidebar-group-action-focus-ring-focus)] focus-visible:ring-offset-[length:var(--sidebar-group-action-focus-offset)] focus-visible:ring-offset-[color:var(--sidebar-group-action-focus-ring-offset-color)]",
         // Increases the hit area of the button on mobile.
         "after:absolute after:-inset-2 md:after:hidden",
         "group-data-[collapsible=icon]:hidden",
@@ -461,12 +464,11 @@ function SidebarMenuItem({ className, ...props }: React.ComponentProps<"li">) {
 }
 
 const sidebarMenuButtonVariants = cva(
-  "peer/menu-button flex w-full items-center gap-[var(--sidebar-menu-button-gap)] overflow-hidden rounded-[var(--sidebar-menu-button-radius)] p-[var(--sidebar-menu-button-padding)] text-left text-[length:var(--sidebar-menu-button-font-size)]/[var(--sidebar-menu-button-line-height)] outline-hidden transition-[width,height,padding] group-has-data-[sidebar=menu-action]/menu-item:pr-[var(--sidebar-menu-button-padding-right)] group-data-[collapsible=icon]:size-[var(--sidebar-menu-button-collapsed-size)]! group-data-[collapsible=icon]:p-[var(--sidebar-menu-button-padding)]! hover:bg-[color:var(--sidebar-menu-button-background-hover)] active:bg-[color:var(--sidebar-menu-button-background-pressed)] disabled:pointer-events-none disabled:opacity-[var(--sidebar-menu-button-opacity-disabled)] aria-disabled:pointer-events-none aria-disabled:opacity-[var(--sidebar-menu-button-opacity-disabled)] data-[active=true]:bg-[color:var(--sidebar-menu-button-background-current)] data-[active=true]:[font-weight:var(--sidebar-menu-button-font-weight-current)] data-[active=true]:shadow-[inset_var(--sidebar-menu-button-edge-width-current)_0_0_0_var(--sidebar-menu-button-edge-current)] data-[state=open]:hover:bg-[color:var(--sidebar-menu-button-background-open-hover)] [&>span:last-child]:truncate [&>svg]:size-[var(--sidebar-menu-button-icon-size)] [&>svg]:shrink-0 focus-visible:ring-[length:var(--sidebar-menu-button-focus-width)] focus-visible:ring-[color:var(--sidebar-menu-button-focus-ring)] focus-visible:ring-offset-[length:var(--sidebar-menu-button-focus-offset)] focus-visible:ring-offset-[color:var(--sidebar-menu-button-focus-ring-offset)]",
+  "peer/menu-button flex w-full items-center gap-[var(--sidebar-menu-button-gap)] overflow-hidden rounded-[var(--sidebar-menu-button-radius)] p-[var(--sidebar-menu-button-padding)] text-left text-[length:var(--sidebar-menu-button-font-size)]/[var(--sidebar-menu-button-line-height)] outline-hidden transition-[width,height,padding] group-has-data-[sidebar=menu-action]/menu-item:pr-[var(--sidebar-menu-button-padding-right)] group-data-[collapsible=icon]:size-[var(--sidebar-menu-button-collapsed-size)]! group-data-[collapsible=icon]:p-[var(--sidebar-menu-button-padding)]! hover:bg-[color:var(--sidebar-menu-button-background-hover)] active:bg-[color:var(--sidebar-menu-button-background-pressed)] disabled:pointer-events-none disabled:text-[color:var(--sidebar-menu-button-disabled-label)] disabled:[&_svg]:text-[color:var(--sidebar-menu-button-disabled-label)]! aria-disabled:pointer-events-none aria-disabled:text-[color:var(--sidebar-menu-button-disabled-label)] aria-disabled:[&_svg]:text-[color:var(--sidebar-menu-button-disabled-label)]! data-[active=true]:bg-[color:var(--sidebar-menu-button-background-current)] data-[active=true]:[font-weight:var(--sidebar-menu-button-font-weight-current)] data-[active=true]:shadow-[inset_var(--sidebar-menu-button-edge-width-current)_0_0_0_var(--sidebar-menu-button-edge-current)] data-[state=open]:hover:bg-[color:var(--sidebar-menu-button-background-open-hover)] [&>span:last-child]:truncate [&>svg]:size-[var(--sidebar-menu-button-icon-size)] [&>svg]:shrink-0 focus-visible:ring-[length:var(--sidebar-menu-button-focus-width)] focus-visible:ring-[color:var(--sidebar-menu-button-focus-ring)] focus-visible:ring-offset-[length:var(--sidebar-menu-button-focus-offset)] focus-visible:ring-offset-[color:var(--sidebar-menu-button-focus-ring-offset-color)]",
   {
     variants: {
       variant: {
-        default:
-          "",
+        default: "",
         outline:
           "bg-[color:var(--sidebar-menu-button-outline-background)] shadow-[0_0_0_var(--sidebar-menu-button-outline-border-width)_currentcolor] shadow-[color:var(--sidebar-menu-button-outline-border)] hover:bg-[color:var(--sidebar-menu-button-outline-background-hover)] hover:shadow-[color:var(--sidebar-menu-button-outline-border-hover)]",
       },
@@ -545,7 +547,7 @@ function SidebarMenuAction({
       data-slot="sidebar-menu-action"
       data-sidebar="menu-action"
       className={cn(
-        "absolute top-1.5 right-1 flex aspect-square w-5 items-center justify-center rounded-[var(--sidebar-menu-action-radius)] p-0 text-[color:var(--sidebar-menu-action-label)] ring-[color:var(--sidebar-menu-action-focus-ring)] outline-hidden transition-transform peer-hover/menu-button:text-[color:var(--sidebar-menu-action-label)] hover:bg-[color:var(--sidebar-menu-action-background-hover)] [&>svg]:size-[var(--sidebar-menu-action-icon-size)] [&>svg]:shrink-0 focus-visible:ring-[length:var(--sidebar-menu-action-focus)] focus-visible:ring-[color:var(--sidebar-menu-action-focus-ring-focus)] focus-visible:ring-offset-[length:var(--sidebar-menu-action-focus-offset)] focus-visible:ring-offset-[color:var(--sidebar-menu-action-focus-ring-offset-focus)]",
+        "absolute top-1.5 right-1 flex aspect-square w-5 items-center justify-center rounded-[var(--sidebar-menu-action-radius)] p-0 text-[color:var(--sidebar-menu-action-label)] ring-[color:var(--sidebar-menu-action-focus-ring)] outline-hidden transition-transform peer-hover/menu-button:text-[color:var(--sidebar-menu-action-label)] hover:bg-[color:var(--sidebar-menu-action-background-hover)] [&>svg]:size-[var(--sidebar-menu-action-icon-size)] [&>svg]:shrink-0 focus-visible:ring-[length:var(--sidebar-menu-action-focus)] focus-visible:ring-[color:var(--sidebar-menu-action-focus-ring-focus)] focus-visible:ring-offset-[length:var(--sidebar-menu-action-focus-offset)] focus-visible:ring-offset-[color:var(--sidebar-menu-action-focus-ring-offset-color)]",
         // Increases the hit area of the button on mobile.
         "after:absolute after:-inset-2 md:after:hidden",
         "peer-data-[size=sm]/menu-button:top-1",
@@ -667,10 +669,12 @@ function SidebarMenuSubButton({
       data-size={size}
       data-active={isActive}
       className={cn(
-        "flex h-7 min-w-0 -translate-x-px items-center gap-[var(--sidebar-menu-sub-button-gap)] overflow-hidden rounded-[var(--sidebar-menu-sub-button-radius)] px-[var(--sidebar-menu-sub-button-padding-x)] text-[color:var(--sidebar-menu-sub-button-label)] ring-[color:var(--sidebar-menu-sub-button-focus-ring)] outline-hidden hover:bg-[color:var(--sidebar-menu-sub-button-background-hover)] active:bg-[color:var(--sidebar-menu-sub-button-background-pressed)] disabled:pointer-events-none disabled:opacity-[var(--sidebar-menu-sub-button-disabled-opacity-disabled)] aria-disabled:pointer-events-none aria-disabled:opacity-[var(--sidebar-menu-sub-button-disabled-opacity-disabled)] [&>span:last-child]:truncate [&>svg]:size-[var(--sidebar-menu-sub-button-icon-size)] [&>svg]:shrink-0 [&>svg]:text-[color:var(--sidebar-menu-sub-button-label)] focus-visible:ring-[length:var(--sidebar-menu-sub-button-focus)] focus-visible:ring-[color:var(--sidebar-menu-sub-button-focus-ring-focus)] focus-visible:ring-offset-[length:var(--sidebar-menu-sub-button-focus-offset)] focus-visible:ring-offset-[color:var(--sidebar-menu-sub-button-focus-ring-offset-focus)]",
+        "flex h-7 min-w-0 -translate-x-px items-center gap-[var(--sidebar-menu-sub-button-gap)] overflow-hidden rounded-[var(--sidebar-menu-sub-button-radius)] px-[var(--sidebar-menu-sub-button-padding-x)] text-[color:var(--sidebar-menu-sub-button-label)] ring-[color:var(--sidebar-menu-sub-button-focus-ring)] outline-hidden hover:bg-[color:var(--sidebar-menu-sub-button-background-hover)] active:bg-[color:var(--sidebar-menu-sub-button-background-pressed)] disabled:pointer-events-none disabled:text-[color:var(--sidebar-menu-sub-button-disabled-label)] disabled:[&_svg]:text-[color:var(--sidebar-menu-sub-button-disabled-label)]! aria-disabled:pointer-events-none aria-disabled:text-[color:var(--sidebar-menu-sub-button-disabled-label)] aria-disabled:[&_svg]:text-[color:var(--sidebar-menu-sub-button-disabled-label)]! [&>span:last-child]:truncate [&>svg]:size-[var(--sidebar-menu-sub-button-icon-size)] [&>svg]:shrink-0 [&>svg]:text-[color:var(--sidebar-menu-sub-button-label)] focus-visible:ring-[length:var(--sidebar-menu-sub-button-focus)] focus-visible:ring-[color:var(--sidebar-menu-sub-button-focus-ring-focus)] focus-visible:ring-offset-[length:var(--sidebar-menu-sub-button-focus-offset)] focus-visible:ring-offset-[color:var(--sidebar-menu-sub-button-focus-ring-offset-color)]",
         "data-[active=true]:bg-[color:var(--sidebar-menu-sub-button-background-current)] data-[active=true]:shadow-[inset_var(--sidebar-menu-sub-button-edge-width-current)_0_0_0_var(--sidebar-menu-sub-button-edge-current)]",
-        size === "sm" && "text-[length:var(--sidebar-menu-sub-button-sm-font-size)]/[var(--sidebar-menu-sub-button-sm-line-height)]",
-        size === "md" && "text-[length:var(--sidebar-menu-sub-button-md-font-size)]/[var(--sidebar-menu-sub-button-md-line-height)]",
+        size === "sm" &&
+          "text-[length:var(--sidebar-menu-sub-button-sm-font-size)]/[var(--sidebar-menu-sub-button-sm-line-height)]",
+        size === "md" &&
+          "text-[length:var(--sidebar-menu-sub-button-md-font-size)]/[var(--sidebar-menu-sub-button-md-line-height)]",
         "group-data-[collapsible=icon]:hidden",
         className,
       )}

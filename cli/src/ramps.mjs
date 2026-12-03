@@ -1,10 +1,10 @@
-// Whole color scales, generated in OKLCH (OD-223). Shared by the scheme writer and the harness.
+// Whole color scales, generated in OKLCH. Shared by the loader (scheme-generated.mjs), the scheme writer and the checks.
 //
 // Every colored hue has a light scale and a dark scale, steps 50 to 950. Each is generated from one
 // key color, kept exact at 600: the light scale on a shared lightness curve around it, the dark scale
 // on its own curve, from just above the dark canvas to near white. A step can carry an adjustment, a
 // small recorded move in lightness or hue, for a step whose text must pass or two fills that must stay
-// apart. Grays are not generated: they are the neutral scale's options (OD-228).
+// apart. Grays are not generated: they are the neutral scale's options.
 
 export const STEPS = [
   "50",
@@ -154,10 +154,125 @@ export function adjusted(h, adj) {
     (H + (adj.H ?? 0) + 360) % 360,
   );
 }
-/** A hue's scale for one mode, with its recorded adjustments. */
-export function scale(spec, mode, canvas) {
-  const row =
-    mode === "light" ? lightScale(spec.key) : darkScale(spec.key, canvas);
+// The contrast-graded curve. Contrast is a ratio of (luminance + 0.05), so a curve that is
+// even in ln(luminance + 0.05) gives the same contrast for the same distance in steps. The curve keeps
+// three anchors of the shared curve: step 50, the key exact at 600, and step 950. Between them it runs
+// even in ln(luminance + 0.05) along an eased position: easing 0 is linear, and a higher easing blends
+// in more smoothstep, which holds the ends closer together and opens the middle. Chroma follows
+// lightness with each mode's own shape, and the hue stays the key's. Recorded adjustments apply after.
+
+/** Relative luminance (WCAG) of a hex color. */
+export function luminance(h) {
+  const [r, g, b] = rgb(h).map(lin);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+const smoothstep = (u) => u * u * (3 - 2 * u);
+/** The eased position of a step: a blend of linear and smoothstep, from 0 (step 50) to 1 (step 950). */
+export function easedPosition(step, easing) {
+  const u = (+step - 50) / 900;
+  return (1 - easing) * u + easing * smoothstep(u);
+}
+// The hex color of a lightness, its chroma taken from the mode's chroma shape.
+const colorAt = (L, chromaOf, H) => fromLch(L, chromaOf(L), H);
+// The lightness whose color has the luminance y, by bisection. Luminance rises with lightness.
+function lightnessFor(y, chromaOf, H) {
+  let [lo, hi] = [0, 1];
+  for (let i = 0; i < 30; i++) {
+    const mid = (lo + hi) / 2;
+    if (luminance(colorAt(mid, chromaOf, H)) < y) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+// A graded row from the anchors of the shared row (50, the key at 600, 950).
+function gradedRow(shared, key, chromaOf, H, easing) {
+  const z = (h) => Math.log(luminance(h) + 0.05);
+  const [z50, zk, z950] = [z(shared[50]), z(key), z(shared[950])];
+  const ek = easedPosition(600, easing);
+  return Object.fromEntries(
+    STEPS.map((st) => {
+      if (st === "600") return [st, key.toUpperCase()];
+      if (st === "50" || st === "950") return [st, shared[st]];
+      const e = easedPosition(st, easing);
+      const target = +st < 600 ? z50 + ((zk - z50) * e) / ek : zk + ((z950 - zk) * (e - ek)) / (1 - ek);
+      return [st, colorAt(lightnessFor(Math.exp(target) - 0.05, chromaOf, H), chromaOf, H)];
+    }),
+  );
+}
+/** The contrast-graded light scale of a key color, the key exact at 600. */
+export function gradedLightScale(key, easing) {
+  const [Lk, Ck, H] = lch(key);
+  const chromaOf = (L) =>
+    L > Lk ? Ck * Math.min(1, ((1 - L) / (1 - Lk)) ** 0.6) : Ck * Math.min(1, (L / Lk) ** 0.7);
+  return gradedRow(lightScale(key), key, chromaOf, H, easing);
+}
+/** The contrast-graded dark scale of a key color over a dark canvas, the key exact at 600. */
+export function gradedDarkScale(key, canvas, easing) {
+  const [Lk, Ck, H] = lch(key);
+  const Lc = lch(canvas)[0];
+  const chromaOf = (L) =>
+    L < Lk
+      ? Ck * (0.55 + 0.45 * Math.min(1, Math.max(0, (L - Lc) / (Lk - Lc))))
+      : Ck * (1 - 0.8 * Math.min(1, (L - Lk) / (0.97 - Lk)));
+  return gradedRow(darkScale(key, canvas), key, chromaOf, H, easing);
+}
+/**
+ * A step added between two steps of a stored scale, on the contrast-graded curve: even in
+ * ln(luminance + 0.05) between its neighbours, along the eased position of the scheme's step answer.
+ * Chroma follows lightness from one neighbour to the other, and the hue turns the short way. The
+ * neighbours keep their values. row is { step: hex }; step is the new step's number, such as "150".
+ */
+export function stepBetween(row, step, easing) {
+  const numbers = Object.keys(row)
+    .filter((s) => /^\d+$/.test(s))
+    .map(Number)
+    .sort((a, b) => a - b);
+  const below = numbers.filter((n) => n < +step).at(-1);
+  const above = numbers.find((n) => n > +step);
+  if (below === undefined || above === undefined)
+    throw new Error(`Step ${step} needs a step below and a step above it in the scale. The scale has ${numbers.join(", ")}.`);
+  const [lo, hi] = [row[below], row[above]];
+  const z = (h) => Math.log(luminance(h) + 0.05);
+  const t = (easedPosition(step, easing) - easedPosition(below, easing)) / (easedPosition(above, easing) - easedPosition(below, easing));
+  const y = Math.exp(z(lo) + (z(hi) - z(lo)) * t) - 0.05;
+  // Between two pure grays the step stays a pure gray: OKLab rounding would tint it by one channel.
+  const pure = (h) => new Set(rgb(h)).size === 1;
+  if (pure(lo) && pure(hi)) return hex([gam(y), gam(y), gam(y)]);
+  const [L1, C1, H1] = lch(lo);
+  const [L2, C2, H2] = lch(hi);
+  const H = (H1 + ((((H2 - H1 + 540) % 360) - 180) * t) + 360) % 360;
+  const chromaOf = (L) => C1 + (C2 - C1) * Math.min(1, Math.max(0, (L - L1) / (L2 - L1)));
+  const L = lightnessFor(y, chromaOf, H);
+  return colorAt(L, chromaOf, H);
+}
+/**
+ * An added step that text must read on: the step between its neighbours (stepBetween), moved by the
+ * smallest recorded lightness adjustment (nudgeFor) for each text that falls under its floor.
+ * texts is [{ color, need }]. Returns { value, adjust }, adjust null when no text needed a move.
+ */
+export function readableStepBetween(row, step, easing, texts = []) {
+  let value = stepBetween(row, step, easing);
+  let move = 0;
+  for (const { color, need } of texts) {
+    const adj = nudgeFor(value, color, need);
+    if (!adj) continue;
+    value = adjusted(value, adj);
+    move += adj.L;
+  }
+  return { value, adjust: move ? { L: +move.toFixed(3) } : null };
+}
+/**
+ * A hue's scale for one mode, with its recorded adjustments. curve is null for the shared curve, or
+ * { easing } for the contrast-graded curve. A step the spec holds keeps the shared curve.
+ */
+export function scale(spec, mode, canvas, curve = null) {
+  const shared = mode === "light" ? lightScale(spec.key) : darkScale(spec.key, canvas);
+  const row = !curve
+    ? shared
+    : mode === "light"
+      ? gradedLightScale(spec.key, curve.easing)
+      : gradedDarkScale(spec.key, canvas, curve.easing);
+  if (curve) for (const st of Object.keys(spec.held ?? {})) row[st] = shared[st];
   for (const [st, adj] of Object.entries(spec.adjust ?? {}))
     row[st] = adjusted(row[st], adj);
   return row;

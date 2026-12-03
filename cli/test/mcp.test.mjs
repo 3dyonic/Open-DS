@@ -35,6 +35,7 @@ const TOOLS = [
   "get_key",
   "get_scales",
   "get_scheme",
+  "get_token",
   "list_schemes",
   "plan_add",
   "plan_change",
@@ -566,8 +567,9 @@ test("the decision reference: every answer with what it decided, the same as the
   const ref = await call(c, "get_decision_reference", {
     scheme_id: "dense-data",
   });
-  // 79: brand.q3, the typeface, joined the reasons (OD-245).
-  assert.equal(ref.answers, 79);
+  // 81: brand.q3, the typeface, joined the reasons (OD-245); color.definition.steps and
+  // color.values.difference joined the color scope (OD-299).
+  assert.equal(ref.answers, 81);
   const face = ref.sections.flatMap((s) => s.questions).find((x) => x.id === "brand.q3");
   assert.equal(face.considers.length, 11);
   assert.ok(face.considers.every((k) => k.how));

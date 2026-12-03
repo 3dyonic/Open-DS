@@ -1,6 +1,7 @@
-// The tools behind the skills (OD-202): each one does a step that a skill would otherwise judge by
+// The tools behind the skills: each one does a step that a skill would otherwise judge by
 // eye. One engine for the CLI and the MCP server, like the rest of the package.
-//   checkUi    review and build: raw values, components the scheme does not carry, unused variants
+//   checkUi    review and build: raw values, components the scheme does not carry, unused variants,
+//              button labels too long for one line
 //   checkCopy  write: text against the scheme's voice and the rule for its situation
 //   planChange change: the edits a changed answer or primitive needs, and the contrast it keeps
 //   findToken  build: the token or component key for an intent, with its guidance
@@ -12,6 +13,9 @@ import { followers } from "./component.mjs";
 import { questions, when } from "./schemes.mjs";
 import { themeTokens } from "./tokens.mjs";
 import { pairsIn, sitsOn } from "./tones.mjs";
+import { keyCreated } from "./scheme-defaults.mjs";
+import { layerGuide } from "./shadcn.mjs";
+import { tokenName } from "./color-map.mjs";
 
 const get = (tree, path) =>
   path
@@ -80,8 +84,8 @@ function spacingName(scheme, px, util) {
 }
 
 /**
- * Where each finding is answered (OD-205): a file in a created project and its section heading.
- * The harness checks that each one exists.
+ * Where each finding is answered: a file in a created project and its section heading.
+ * Each one must exist.
  */
 export const SEE = {
   "raw-color": "context/tasks/build.md: Situations",
@@ -90,7 +94,13 @@ export const SEE = {
   "not-in-inventory": "AGENTS.md: Components",
   "variant-not-used": "context/components/<id>.md: Variants here",
   "context-drift": "context/README.md",
+  "long-label": "context/tasks/write.md: Situations",
 };
+
+/** The most words a button label holds on one line (the voice rule): one verb and its object. */
+export const BUTTON_LABEL_WORDS = 3;
+// A Button with plain text as its label: <Button …>Save changes</Button>.
+const BUTTON_LABEL = /<Button\b[^<>]*>([^<>{}]+)<\/Button>/g;
 
 export function checkUi(scheme, g, files) {
   const carried = new Map((scheme.inventory?.in ?? []).map((c) => [c.id, c]));
@@ -137,7 +147,7 @@ export function checkUi(scheme, g, files) {
           `A palette color class: ${m[0]}`,
           "Use a class that reads the scheme's color variables, or a component key.",
         );
-    // Raw spacing (OD-235): a Tailwind spacing number. Name the role or map step with that value here.
+    // Raw spacing: a Tailwind spacing number. Name the role or map step with that value here.
     if (!css)
       for (const m of text.matchAll(SPACING_NUMBER)) {
         if (Number(m[3]) === 0) continue;
@@ -195,6 +205,21 @@ export function checkUi(scheme, g, files) {
             "It is not in the inventory. Pick a component the scheme carries.",
         );
     }
+    // A button label that would break onto two lines: the voice says it never does.
+    if (!css)
+      for (const m of text.matchAll(BUTTON_LABEL)) {
+        const label = m[1].trim().replace(/\s+/g, " ");
+        const n = label ? label.split(" ").length : 0;
+        if (n > BUTTON_LABEL_WORDS)
+          add(
+            path,
+            text,
+            m.index,
+            "long-label",
+            `A button label of ${n} words: "${label}". A button label stays on one line and never breaks onto two.`,
+            `Use one verb and its object, ${BUTTON_LABEL_WORDS} words at most. Check it with check_copy.`,
+          );
+      }
     // Variants the scheme decided not to use, from JSX props with a string value.
     for (const m of text.matchAll(/<([A-Z][A-Za-z0-9]*)\b([^<>]*?)\/?>/g)) {
       const id = kebab(m[1]);
@@ -266,11 +291,10 @@ export function checkCopy(scheme, g, { kind, text }) {
     });
   const sentences = t.split(/(?<=[.!?])\s+/).filter(Boolean);
   if (kind === "button") {
-    if (t.split(/\s+/).length > 3)
+    if (t.split(/\s+/).length > BUTTON_LABEL_WORDS)
       findings.push({
         rule: "button-shape",
-        message:
-          "A button label is one verb and its object: three words at most.",
+        message: `A button label is one verb and its object: ${BUTTON_LABEL_WORDS} words at most, so it stays on one line.`,
       });
     if (/[.!?]$/.test(t))
       findings.push({
@@ -380,7 +404,7 @@ export function planChange(scheme, g, change) {
       to: { option: opt.id, label: opt.label },
       same: answer?.option === opt.id,
       edits: [
-        `In schemes/${scheme.id}.json, set the answer to ${change.question} to "${opt.id}" and write a new why.`,
+        `In the ${scheme.id} source (schemes/${scheme.id}/), set the answer to ${change.question} to "${opt.id}" and write a new why.`,
         ...f.map(
           (x) =>
             `Review the answer to ${x} (${label(x)}): it follows from this one.`,
@@ -472,7 +496,7 @@ export function planChange(scheme, g, change) {
       from: prim.$value,
       to: change.value,
       edits: [
-        `In schemes/${scheme.id}.json, set tokens.primitive.${change.token} to ${change.value}, then rebuild the tokens.`,
+        `In schemes/${scheme.id}/scheme.json, set tokens.primitive.${change.token} to ${change.value}, then rebuild the tokens.`,
         ...pairs
           .filter((p) => !p.pass)
           .map(
@@ -534,10 +558,11 @@ export function findToken(scheme, g, query, limit = 5) {
       matched: [...new Set([...head, ...body])],
     };
   });
-  // A component key ranks only when the query names its component (OD-234: every component has its own keys).
-  // A deprecated key (replaced_by) is never offered; its replacement is.
+  // A component key ranks only when the query names its component (every component has its own keys).
+  // A deprecated key (replaced_by) is never offered; its replacement is. Nor is a key this scheme's
+  // answers do not create (created_by).
   const keys = g.component_keys
-    .filter((k) => !k.replaced_by)
+    .filter((k) => !k.replaced_by && keyCreated(k, scheme))
     .map((k) => {
       const named = overlap(q, k.component.replace(/-/g, " ")).length > 0;
       const head = named ? overlap(q, k.id.replace(/[/@-]/g, " ")) : [];
@@ -546,12 +571,12 @@ export function findToken(scheme, g, query, limit = 5) {
         token: k.id,
         kind: "component key",
         intent: k.description,
-        reads: k.default,
+        reads: tokenName(k.default),
         score: head.length * 2 + body.length,
         matched: [...new Set([...head, ...body])],
       };
     });
-  // Spacing (OD-235): the layout roles and the component spacing map's steps, with this scheme's px.
+  // Spacing: the layout roles and the component spacing map's steps, with this scheme's px.
   const sg = spacingGuide(scheme, {
     index: tokenIndex(scheme),
     chain: aliasChain,
@@ -578,7 +603,21 @@ export function findToken(scheme, g, query, limit = 5) {
       matched: [...new Set([...head, ...body])],
     };
   });
-  const ranked = [...semantic, ...keys, ...spacing]
+  // Layers: the layer order with its Tailwind classes (z-modal), for a part that sits above others.
+  const layers = layerGuide(scheme, { index: tokenIndex(scheme), chain: aliasChain }).map((x) => {
+    const head = overlap(q, x.token.replace(/[.-]/g, " "));
+    const body = overlap(q, `${x.for} layer stack order z-index`);
+    return {
+      token: x.token,
+      kind: "layer",
+      intent: x.for,
+      utility: x.utility,
+      value: x.value,
+      score: head.length * 2 + body.length,
+      matched: [...new Set([...head, ...body])],
+    };
+  });
+  const ranked = [...semantic, ...keys, ...spacing, ...layers]
     .filter((r) => r.score > 0)
     .sort(
       (a, b) =>
