@@ -29,6 +29,18 @@ const firstFamily = (stack) =>
 const facts = (pills, say = null) => ({ type: "facts", pills, say });
 const note = (text) => ({ type: "note", text });
 const missing = (text) => ({ type: "missing", text });
+// The proximity measure: the gap inside next to the gap outside, the ratio, and whether the outer one is clearly larger.
+const proximity = ({ inner, outer, floor, against, labels, say }) => ({
+  type: "proximity",
+  inner,
+  outer,
+  ratio: Math.round((outer / inner) * 100) / 100,
+  floor,
+  against,
+  holds: floor === null ? null : outer / inner >= floor,
+  labels,
+  say,
+});
 const meter = (value, floor, max, text) => ({ type: "meter", value, floor, max: Math.max(max, value, floor), text });
 // The clause a connection gives its reason in: "…, so groups read as separate." → "Groups read as separate."
 const soClause = (says) => {
@@ -59,11 +71,12 @@ export function shadowParts(value) {
  * A place on a scale, as a hint: { ask, ticks, at, mark, n, of, say }. ticks and at are positions on the
  * track from 0 to 100; only this token's own value is labelled. Null when the token is not on the scale.
  */
-export function scaleHint(values, value, { ask = "Where it sits", word, words = null, mark = null }) {
+export function scaleHint(values, value, { ask = "Where it sits", word, words = null, mark = null, unit = null }) {
   const list = [...new Set(values.filter((v) => v !== null && v !== undefined))].sort((a, b) => a - b);
   const i = list.indexOf(value);
   if (i < 0) return null;
-  if (list.length === 1) return { ask, ticks: [50], at: 50, mark, n: 1, of: 1, say: capital(`the only ${word}`) };
+  if (list.length === 1)
+    return { ask, ticks: [50], at: 50, mark, n: 1, of: 1, ...(unit && { unit }), say: unit ? null : capital(`the only ${word}`) };
   const finite = list.every(Number.isFinite);
   const [lo, hi] = [list[0], list.at(-1)];
   const at = (v, j) => (finite ? ((v - lo) / (hi - lo)) * 100 : (j / (list.length - 1)) * 100);
@@ -75,7 +88,8 @@ export function scaleHint(values, value, { ask = "Where it sits", word, words = 
     mark,
     n: i + 1,
     of: list.length,
-    say: capital(i === 0 ? low : i === list.length - 1 ? high : mid),
+    ...(unit && { unit }),
+    say: unit ? null : capital(i === 0 ? low : i === list.length - 1 ? high : mid),
   };
 }
 
@@ -265,6 +279,23 @@ const useCaseWord = (ctx, axis, option) => {
   return d ? d.split(":")[0] : null;
 };
 
+// The three axes of a space token in plain words: "Page · between groups · gap". Level is page (layout) or
+// component; reach is between items (inline) or between groups (section); relation is a gap or an inset.
+function axesOf(uc) {
+  if (!uc) return null;
+  const level = uc.level === "layout" ? "Page" : uc.level === "component" ? "Component" : null;
+  const relation = uc.relation === "container" ? "inset" : uc.relation === "inner" ? "gap" : null;
+  const reach =
+    relation === "inset"
+      ? "inside a box"
+      : uc.reach === "section"
+        ? "between groups"
+        : uc.reach === "inline"
+          ? "between items"
+          : "between items and groups";
+  return level && relation ? `${level} · ${reach} · ${relation}` : null;
+}
+
 // A stays-apart rule between two spaces: { connection, big, small, other }, or null.
 function apartRule(ctx, id) {
   const rules = ctx.connections.filter(
@@ -282,22 +313,23 @@ function spacingCard(ctx, id) {
     ? "gap"
     : /^space\.inset\./.test(id)
       ? "inset"
-      : /^size\.(control\.|hit-area$)/.test(id)
-        ? "target"
-        : id === "size.row"
-          ? "row"
-          : null;
+      : /^component-spacing-map\./.test(id)
+        ? "step"
+        : /^size\.(control\.|hit-area$)/.test(id)
+          ? "target"
+          : id === "size.row"
+            ? "row"
+            : null;
   if (!kind) return null;
   const value = ctx.px(id);
   const useCases = ctx.scheme.tokens.semantic.space?.$extensions?.["open-ds"]?.["use-cases"] ?? {};
   const uc = useCases[id.replace(/^space\./, "")] ?? null;
+  const axes = axesOf(uc);
   const where = uc
-    ? [
-        useCaseWord(ctx, "level", uc.level),
-        useCaseWord(ctx, "reach", uc.reach),
-        `${fmt(uc.multiple)} × ${fmt(value / uc.multiple)}px base`,
-      ].filter(Boolean)
-    : null;
+    ? [axes ?? useCaseWord(ctx, "level", uc.level), `${fmt(uc.multiple)} × ${fmt(value / uc.multiple)}px base`].filter(Boolean)
+    : kind === "step"
+      ? ["Component · one step of the rhythm"]
+      : null;
   const sections = [];
   let hint = null;
   if (kind === "gap" || kind === "inset") {
@@ -310,18 +342,21 @@ function spacingCard(ctx, id) {
       const floor = rule.connection.times ?? 1;
       const holds = ratio >= floor;
       rows.push(
-        facts(
-          [`${fmt(big)}px ÷ ${fmt(small)}px`, `${fmt(ratio)}×`],
-          !holds
+        proximity({
+          inner: small,
+          outer: big,
+          floor,
+          against: `${rule.other} at ${fmt(ctx.px(rule.other))}px`,
+          labels: kind === "gap" ? (uc?.reach === "section" ? ["Between groups", "Between sections"] : ["Inside a group", "Between groups"]) : [rule.small, rule.big],
+          say: !holds
             ? "Under the floor: the two read as one."
             : ratio === floor
               ? `Holds at the floor: ${soClause(rule.connection.says)?.toLowerCase() ?? "no room to spare."}`
               : soClause(rule.connection.says),
-        ),
-        note(`Floor ${fmt(floor)}×, against ${rule.other} at ${fmt(ctx.px(rule.other))}px.`),
+        }),
       );
       draw = kind === "inset" ? { kind: "inset", pad: value, next: ctx.px(rule.other) } : null;
-      if (kind === "gap") draw = { kind: uc?.reach === "section" ? "sections" : "groups", inner: small, outer: big };
+      if (kind === "gap") draw = uc?.reach === "section" ? { kind: "sections", inner: small, outer: big } : { kind: "items", gap: small, outer: big };
     } else {
       // No rule ties this space to another: the next larger space of its kind is shown beside it, unmeasured.
       const next = scaleOf(ctx, kind === "gap" ? /^space\.gap\./ : /^space\.inset\./)
@@ -329,14 +364,19 @@ function spacingCard(ctx, id) {
         .sort((a, b) => a - b)[0];
       if (kind === "gap" && next) {
         rows.push(
-          facts([`${fmt(next)}px ÷ ${fmt(value)}px`, `${fmt(next / value)}×`], "The next gap out is wider."),
-          note("No rule in the scheme sets a floor for this pair."),
+          proximity({
+            inner: value,
+            outer: next,
+            floor: null,
+            against: null,
+            labels: ["This gap", "The next gap out"],
+            say: "The next gap out is wider. No rule in the scheme sets a floor for this pair.",
+          }),
         );
-        draw = { kind: "groups", inner: value, outer: next };
+        draw = { kind: "items", gap: value, outer: next };
       } else {
         rows.push(note("No rule in the scheme measures this space against another."));
-        draw =
-          kind === "inset" ? { kind: "inset", pad: value, next: null } : { kind: "groups", inner: value, outer: value };
+        draw = kind === "inset" ? { kind: "inset", pad: value, next: null } : { kind: "items", gap: value, outer: value };
       }
     }
     if (kind === "gap" && uc?.reach === "section") {
@@ -345,7 +385,7 @@ function spacingCard(ctx, id) {
       if (between)
         rows.push(note(/hairline/.test(between) ? "A hairline marks the break." : "No line: space alone separates."));
     }
-    const what = kind === "inset" ? "a box" : draw.kind === "sections" ? "two sections" : "two groups";
+    const what = kind === "inset" ? "a box" : draw.kind === "sections" ? "two sections" : "items in a group";
     sections.push({
       ask: kind === "gap" ? "What belongs together?" : "Does the content sit inside its box?",
       rows,
@@ -356,8 +396,24 @@ function spacingCard(ctx, id) {
       },
     });
     hint = scaleHint(scaleOf(ctx, kind === "gap" ? /^space\.gap\./ : /^space\.inset\./), value, {
+      ask: "On the spacing scale",
       word: kind === "gap" ? "gap" : "padding",
+      unit: "Step",
     });
+  } else if (kind === "step") {
+    // A step of the component rhythm sets gap, inset and padding inside a component. No rule measures it
+    // against another space, so the card says so and draws the step once.
+    sections.push({
+      ask: "Where does it sit in the rhythm?",
+      rows: [note("No rule in the scheme measures this step against another space.")],
+      specimen: {
+        tag: `Specimen · ${fmt(value)}px step`,
+        as: `items in a group · drawn ${fmt(value)}px apart · on surface.canvas`,
+        draw: { kind: "items", gap: value, outer: null },
+      },
+    });
+    const steps = ctx.families.find((f) => f.id === "space")?.steps.map((x) => px(x.value)) ?? [];
+    hint = scaleHint(steps, value, { ask: "On the spacing scale", word: "space", unit: "Step" });
   } else if (kind === "target") {
     // WCAG 2.5.8, as the grammar's control height job states it.
     const job = ctx.grammar.scopes.find((s) => s.id === "spacing")?.jobs?.find((j) => j.id === "control-height");
@@ -382,7 +438,11 @@ function spacingCard(ctx, id) {
       },
     });
     if (/^size\.control\./.test(id))
-      hint = scaleHint(scaleOf(ctx, /^size\.control\./), value, { word: "control height" });
+      hint = scaleHint(scaleOf(ctx, /^size\.control\./), value, {
+        ask: "On the spacing scale",
+        word: "control height",
+        unit: "Step",
+      });
   } else {
     const rule = connectionOf(ctx, "row-holds-target");
     const target = rule ? [].concat(rule.from)[0] : null;
@@ -406,7 +466,7 @@ function spacingCard(ctx, id) {
       },
     });
   }
-  const swatch = { kind: kind === "gap" ? (uc?.reach === "section" ? "section-gap" : "gap") : kind };
+  const swatch = { kind: kind === "gap" ? (uc?.reach === "section" ? "section-gap" : "gap") : kind === "step" ? "gap" : kind };
   return { swatch, where, sections, hint, ...sharesOf(ctx, id) };
 }
 
