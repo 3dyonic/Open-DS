@@ -41,7 +41,7 @@ function Part({
       {/* Narrow screens have no connector lines: the part carries the decision's number. */}
       <span
         aria-hidden
-        className="absolute -top-3 -right-2 flex size-[16px] items-center justify-center rounded-full bg-accent font-sans text-[10px] font-semibold text-on-accent lg:hidden"
+        className="absolute -top-2 -left-2 z-10 flex size-[16px] items-center justify-center rounded-full bg-accent font-sans text-[10px] font-semibold text-on-accent lg:hidden"
       >
         {n}
       </span>
@@ -67,15 +67,18 @@ function Status({ look, label }: { look: Look; label: string }) {
   return <Badge tone={tone}>{label}</Badge>;
 }
 
+// The table's columns a phone leaves out: the asset and the time it was detected.
+const WIDE_ONLY = [1, 2];
+
 function Records({ look }: { look: Look }) {
   const s = look.sample;
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className={`${HEADING} text-[20px]`}>{s.screen}</p>
-        <span className={`${FIELD} ${QUIET} w-[200px] max-sm:w-full`}>{s.search.placeholder}</span>
+        <span className={`${FIELD} ${QUIET} w-[200px] max-md:hidden`}>{s.search.placeholder}</span>
       </div>
-      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-2 max-md:hidden sm:grid-cols-4">
         {s.metrics.slice(0, 4).map((m) => (
           <div key={m.label} className={`rounded-[var(--radius-surface)] px-3 py-2 ${SUNKEN}`}>
             <dt className={`text-[11px] font-semibold ${QUIET}`}>{m.label}</dt>
@@ -83,20 +86,25 @@ function Records({ look }: { look: Look }) {
           </div>
         ))}
       </dl>
-      <div className="max-w-full overflow-x-auto">
-        <Table className="whitespace-nowrap text-[12px]">
+      {/* A phone shows only the columns that fit, so nothing needs to clip the marks. */}
+      <div className="-mt-2 max-w-full overflow-x-auto pt-2 pl-2 max-md:overflow-visible max-md:[&>div]:overflow-visible">
+        <Table className="whitespace-nowrap text-[12px] max-md:[&_td]:px-1 max-md:[&_th]:px-1">
           <TableHeader>
             <TableRow>
               {s.table.columns.map((c, i) => (
-                <TableHead key={c.label}>{i ? c.label : <Part n={3}>{c.label}</Part>}</TableHead>
+                <TableHead key={c.label} className={WIDE_ONLY.includes(i) ? "max-md:hidden" : ""}>
+                  {i ? c.label : <Part n={3}>{c.label}</Part>}
+                </TableHead>
               ))}
             </TableRow>
           </TableHeader>
           <TableBody>
             {s.table.rows.slice(0, 7).map((r, ri) => (
-              <TableRow key={r.cells[0]}>
+              <TableRow key={r.cells[0]} className={ri > 4 ? "max-md:hidden" : ""}>
                 {r.cells.map((c, i) => (
-                  <TableCell key={i}>{ri === 0 && i === 0 ? <Part n={1}>{c}</Part> : c}</TableCell>
+                  <TableCell key={i} className={WIDE_ONLY.includes(i) ? "max-md:hidden" : ""}>
+                    {ri === 0 && i === 0 ? <Part n={1}>{c}</Part> : c}
+                  </TableCell>
                 ))}
                 <TableCell>
                   <Status look={look} label={r.status} />
@@ -106,7 +114,7 @@ function Records({ look }: { look: Look }) {
           </TableBody>
         </Table>
       </div>
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-1 max-md:hidden">
         <span className="text-[13px] font-semibold">{s.field.label}</span>
         <span className={`${FIELD} w-[260px] max-w-full`}>{s.field.value}</span>
         <span className={`text-[12px] ${QUIET}`}>{s.field.hint}</span>
@@ -125,7 +133,7 @@ function Article({ look }: { look: Look }) {
         {section} › {s.card.title}
       </p>
       <Part n={3} className="self-start">
-        <p className={`${HEADING} text-[34px]`}>{s.card.title}</p>
+        <p className={`${HEADING} text-[26px] md:text-[34px]`}>{s.card.title}</p>
       </Part>
       <p className={`flex flex-wrap items-center gap-3 text-[15px] ${QUIET}`}>
         <span aria-hidden className={`size-7 rounded-full ${SUNKEN}`} />
@@ -133,14 +141,17 @@ function Article({ look }: { look: Look }) {
         <Status look={look} label={s.card.status} />
       </p>
       <Part n={1}>
-        <span aria-hidden className={`block h-[150px] rounded-[var(--radius-surface)] ${SUNKEN}`} />
+        <span
+          aria-hidden
+          className={`block h-[110px] rounded-[var(--radius-surface)] md:h-[150px] ${SUNKEN}`}
+        />
       </Part>
       <span aria-hidden className="flex flex-col gap-3">
         {["w-full", "w-[96%]", "w-[99%]", "w-[60%]"].map((w) => (
           <span key={w} className={`h-[10px] rounded-full ${SUNKEN} ${w}`} />
         ))}
       </span>
-      <div className="flex flex-col gap-1 border-t border-[var(--color-border-default)] pt-3 text-[15px]">
+      <div className="flex flex-col gap-1 border-t border-[var(--color-border-default)] pt-3 text-[15px] max-md:hidden">
         <p className="font-semibold">{s.conversation.title}</p>
         {s.conversation.messages.slice(0, 2).map((m) => (
           <p key={m.text} className={QUIET}>
@@ -162,7 +173,7 @@ function FormStep({ look }: { look: Look }) {
         <p className={`${HEADING} text-[24px]`}>{s.screen}</p>
       </Part>
       <div className="flex flex-col gap-2 text-[15px]">
-        <p>
+        <p className="max-md:hidden">
           {s.metrics[0].label} {s.metrics[0].value}
         </p>
         <span aria-hidden className={`h-[10px] overflow-hidden rounded-full ${SUNKEN}`}>
@@ -174,9 +185,9 @@ function FormStep({ look }: { look: Look }) {
       </div>
       <div>
         <p className={`${HEADING} text-[20px]`}>{s.card.title}</p>
-        <p className="text-[15px]">{s.card.description}</p>
+        <p className="text-[15px] max-md:hidden">{s.card.description}</p>
       </div>
-      <div className="flex flex-col gap-2 border-l-4 border-[var(--color-action-danger)] pl-4">
+      <div className="flex flex-col gap-2 border-l-4 border-[var(--color-action-danger)] pl-4 max-md:hidden">
         <span className="font-semibold">{s.field.label}</span>
         <span className="text-[15px] font-semibold">{s.field.error}</span>
         <span
@@ -220,7 +231,7 @@ function Launch({ look }: { look: Look }) {
     <>
       <div className={`flex flex-col gap-3 rounded-[var(--radius-surface)] p-6 ${SUNKEN}`}>
         <Part n={3} className="self-start">
-          <p className="max-w-[360px] text-[52px] font-extrabold leading-[0.98] [font-family:var(--type-display-font-family)]">
+          <p className="max-w-[360px] text-[34px] font-extrabold md:text-[52px] leading-[0.98] [font-family:var(--type-display-font-family)]">
             {s.screen}
           </p>
         </Part>
@@ -232,9 +243,12 @@ function Launch({ look }: { look: Look }) {
         </p>
       </div>
       <Part n={1}>
-        <div className="grid grid-cols-3 gap-3 max-sm:grid-cols-1">
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
           {s.table.rows.slice(0, 3).map((r) => (
-            <div key={r.cells[0]} className={`flex flex-col items-start gap-2 p-3 ${BOX}`}>
+            <div
+              key={r.cells[0]}
+              className={`flex flex-col items-start gap-2 p-3 last:max-md:hidden ${BOX}`}
+            >
               <span
                 aria-hidden
                 className={`h-[90px] w-full rounded-[var(--radius-surface)] ${SUNKEN}`}
@@ -248,7 +262,7 @@ function Launch({ look }: { look: Look }) {
           ))}
         </div>
       </Part>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 max-md:hidden">
         <span className="font-semibold">{s.select.label}</span>
         {s.select.options.map((o) => (
           <span
@@ -272,7 +286,7 @@ function Account({ look }: { look: Look }) {
         <Part n={3}>
           <p className={`${HEADING} text-[24px]`}>{s.screen}</p>
         </Part>
-        <span className={`flex gap-1 rounded-[var(--radius-control)] p-1 ${SUNKEN}`}>
+        <span className={`flex gap-1 rounded-[var(--radius-control)] p-1 max-md:hidden ${SUNKEN}`}>
           {s.tabs.map((t, i) => (
             <span
               key={t.label}
@@ -293,7 +307,7 @@ function Account({ look }: { look: Look }) {
           ))}
         </div>
       </Part>
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-1 max-md:hidden">
         <span className="text-[14px] font-semibold">{s.field.label}</span>
         <span className={FIELD}>{s.field.value}</span>
         <span className={`text-[12px] ${QUIET}`}>{s.field.hint}</span>
@@ -302,7 +316,7 @@ function Account({ look }: { look: Look }) {
         <p className="font-semibold">{s.messages.error.title}</p>
         <p className="text-[14px]">{s.messages.error.description}</p>
       </div>
-      <ul className="flex flex-col">
+      <ul className="flex flex-col max-md:hidden">
         {s.table.rows.slice(1, 3).map((r) => (
           <li
             key={r.cells[0]}
@@ -332,7 +346,7 @@ export function Screen({ look }: { look: Look }) {
     <div
       data-scheme={look.id}
       data-brand={look.brand ?? undefined}
-      className={`flex min-w-0 flex-col gap-4 p-5 max-sm:p-3 ${BOX} text-[length:var(--type-body-font-size)] text-[var(--color-text-primary)] [font-family:var(--type-body-font-family)]`}
+      className={`flex min-w-0 flex-col gap-3 p-4 md:gap-4 md:p-5 ${BOX} text-[length:var(--type-body-font-size)] text-[var(--color-text-primary)] [font-family:var(--type-body-font-family)]`}
     >
       <Body look={look} />
     </div>
