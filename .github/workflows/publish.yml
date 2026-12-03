@@ -1,5 +1,9 @@
 # Releases the CLI on every merge to master (OD-199): the merge is the release decision.
-# When master's cli/package.json has a version with no tag yet:
+# The version is bumped here, at deploy time. When master's version already has a tag and the merge changed
+# the public surface (node scripts/release.mjs plan), the next version is set, committed to master with
+# cli/surface.json, and released from that commit. A merge that changes no surface only deploys the site.
+# When master's cli/package.json has a version with no tag yet (a bump made by hand, or a release that
+# failed after its bump commit):
 #   1. test what ships;
 #   2. npmjs:           open-ds, through npm Trusted Publishing (no stored token), with provenance;
 #   3. GitHub Packages: @3dyonic/open-ds, with GITHUB_TOKEN, so it shows on the repository's Packages page;
@@ -26,28 +30,50 @@ permissions:
   contents: read
 
 jobs:
-  # Is there something to release? On a push, only when the version has no tag yet.
+  # Is there something to release? A version with no tag yet is released as it is. A version that is
+  # already tagged is bumped when the public surface changed since it (node scripts/release.mjs plan).
   plan:
     runs-on: ubuntu-latest
     outputs:
       go: ${{ steps.plan.outputs.go }}
       version: ${{ steps.plan.outputs.version }}
+      bump: ${{ steps.plan.outputs.bump }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10.33.4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
+      - name: Install
+        run: pnpm install --frozen-lockfile
       - id: plan
         env:
           EVENT: ${{ github.event_name }}
         run: |
           version="$(node -p "require('./cli/package.json').version")"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          if [ "$EVENT" = "push" ] && git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null; then
-            echo "::notice title=publish::v$version is already released; nothing to do."
-            echo "go=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "go=true" >> "$GITHUB_OUTPUT"
+          bump=""
+          go=true
+          # A release published by hand is released as its tag says: no bump.
+          if [ "$EVENT" != "release" ] && git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null; then
+            pnpm --dir tokens build >/dev/null
+            read -r level next <<< "$(node scripts/release.mjs plan)"
+            if [ "$level" != "none" ]; then
+              bump="$level"
+              version="$next"
+              echo "::notice title=publish::the public surface changed since the last release: bumping to $version ($level)."
+            elif [ "$EVENT" = "push" ]; then
+              echo "::notice title=publish::v$version is already released and the public surface is unchanged; nothing to do."
+              go=false
+            fi
           fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "bump=$bump" >> "$GITHUB_OUTPUT"
+          echo "go=$go" >> "$GITHUB_OUTPUT"
 
   cli:
     needs: plan
@@ -65,6 +91,7 @@ jobs:
       # Event values go through the environment, never pasted into a script.
       RELEASE_TAG: ${{ github.event.release.tag_name }}
       VERSION: ${{ needs.plan.outputs.version }}
+      BUMP: ${{ needs.plan.outputs.bump }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,6 +106,15 @@ jobs:
           package-manager-cache: false
       - name: Install
         run: pnpm install --frozen-lockfile
+      # The bump, made at deploy time: the same command a person would run, so the version and the snapshot
+      # of the public surface move together (OD-165). It needs the built tokens.
+      - name: Bump the version
+        if: env.BUMP != ''
+        run: |
+          pnpm --dir tokens build
+          node scripts/release.mjs "$BUMP"
+          # The plan job named this version; the command must have set the same one.
+          test "$(node -p "require('./cli/package.json').version")" = "$VERSION" || { echo "::error::The bump did not give $VERSION."; exit 1; }
       - name: The tag matches the version
         if: github.event_name == 'release'
         run: |
@@ -91,6 +127,24 @@ jobs:
           node scripts/release.mjs check
           pnpm --dir cli test
           pnpm test:package
+
+      # The bump goes to master before anything is published, so a published version is always one master
+      # holds. If master moved since this run started the push is refused, and nothing is published: run
+      # the workflow again. A push made with GITHUB_TOKEN starts no other workflow, and the merge that
+      # started this run has already deployed the site. The token is used for this one push and is not
+      # stored in the checkout.
+      - name: Commit the bump to master
+        if: env.BUMP != '' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add cli/package.json cli/surface.json
+          git commit -m "Release open-ds $VERSION [skip ci]"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" HEAD:master
+          echo "RELEASE_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
 
       # npmjs through Trusted Publishing: npm trusts this workflow (OIDC, id-token: write), so no token
       # is stored and provenance is added on its own. Needs npm 11.5.1 or later. Set up once on npmjs.com:
@@ -177,8 +231,10 @@ jobs:
           tag="v$VERSION"
           # Notes come from the merged PRs since the last release. If GitHub cannot compare with the
           # last tag (for example after a history rewrite), the release still goes out with plain notes.
-          gh release create "$tag" --target "$GITHUB_SHA" --title "open-ds $VERSION" --generate-notes \
-            || gh release create "$tag" --target "$GITHUB_SHA" --title "open-ds $VERSION" \
+          # The commit of the release: the bump commit when there was a bump, else the merge itself.
+          target="${RELEASE_SHA:-$GITHUB_SHA}"
+          gh release create "$tag" --target "$target" --title "open-ds $VERSION" --generate-notes \
+            || gh release create "$tag" --target "$target" --title "open-ds $VERSION" \
                  --notes "open-ds $VERSION. See the merged pull requests for what changed."
       - name: Attach the plugins to the release
         if: github.event_name != 'workflow_dispatch'
