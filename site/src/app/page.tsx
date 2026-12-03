@@ -4,9 +4,9 @@ import Link from "next/link";
 import { Eyebrow } from "@/components/chrome";
 import { WithRobot } from "@/components/robot";
 import { brandName, brandTagline, openGraphBase } from "@/lib/brand";
-import { Proof } from "@/components/proof";
+import { HeroDemo } from "@/components/hero-demo";
 import { SchemeCards, Squares } from "@/components/scheme-cards";
-import { HOME_SCHEMES, proofData } from "@/lib/home";
+import { heroData } from "@/lib/hero";
 
 // Only the home page names itself canonical; set in the layout it would apply to every page.
 export const metadata: Metadata = {
@@ -108,7 +108,7 @@ export default function Home() {
             </div>
           </div>
         </WithRobot>
-        <Proof data={HOME_SCHEMES.map(proofData)} />
+        <HeroDemo data={heroData()} />
       </section>
 
       <section id="how-it-works" className="flex flex-col gap-8 bg-white px-5 py-[72px] lg:px-20">

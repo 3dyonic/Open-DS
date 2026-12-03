@@ -1066,6 +1066,22 @@
         "llm-schema-descriptions",
         "product-text-has-no-process"
       ]
+    },
+    {
+      "id": "OD-364",
+      "title": "Home hero: pick a question and an answer; the reason, three decisions and a screen follow",
+      "in": [
+        "the live title and buttons stay; the hero demo replaces the reasons and answers panel; the rest of the home page is unchanged",
+        "four questions as a button group, their answers below, the chain, connector lines, pinned hints and a screen for each scheme",
+        "reasons, decisions, token values and screen content are read from the schemes; nothing moves with reduced motion",
+        "every answer is given by the scheme whose screen it shows"
+      ],
+      "checks": [
+        "home-hero-true",
+        "scheme-order",
+        "site-routes",
+        "site-build"
+      ]
     }
   ]
 }
