@@ -19,7 +19,7 @@ export const CARRIED_WHY = "carried over from scheme.json";
 export function emptyOverlay(source) {
   return {
     $comment:
-      "Your changes to the source scheme. Each entry has a why and a because. Edit this file, then run: open-ds build.",
+      "Your changes to the source scheme. Each entry has a why and a because. Edit this file, then run: npm run tokens.",
     source: { scheme: source.id, version: source.version },
     answers: [],
     picks: [],

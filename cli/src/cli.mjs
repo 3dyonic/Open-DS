@@ -394,6 +394,7 @@ function printUpgrade(r) {
   }
   console.log(`Wrote ${PROJECT_FILES.overlay}, ${PROJECT_FILES.built} and ${PROJECT_FILES.lock}.`);
   if (r.carried) console.log(`scheme.json stays for the files that still read it. Point them at ${PROJECT_FILES.built}, then delete it.`);
+  for (const w of r.build.warnings) console.log(`! ${w}`);
   printReview(r.build.review);
   console.log(
     r.build.review.open
@@ -444,10 +445,11 @@ export async function run(argv) {
       const r = buildProject(resolve(flag(args, "--dir", ".")));
       const findings = [...r.problems, ...r.results.flatMap((x) => x.findings)];
       const blocked = args.includes("--strict") && r.ok && r.review.open > 0;
-      out({ ok: r.ok && !blocked, problems: r.problems, results: r.results, review: r.review, written: r.written }, () => {
+      out({ ok: r.ok && !blocked, problems: r.problems, results: r.results, review: r.review, written: r.written, warnings: r.warnings }, () => {
         for (const f of findings.slice(0, 20)) console.log(`✗ ${f}`);
         if (!r.ok) return console.log(`${findings.length} problems; nothing written. Fix ${PROJECT_FILES.overlay}, then run: open-ds build`);
         console.log(`Built ${PROJECT_FILES.built} (${r.scheme.id}) and ${PROJECT_FILES.lock}.`);
+        for (const w of r.warnings) console.log(`! ${w}`);
         printReview(r.review);
         console.log(
           r.review.open
