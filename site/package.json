@@ -25,7 +25,7 @@
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "@open-ds/ui": "workspace:*",
-    "lucide-react": "^1.82.0"
+    "lucide-react": "^1.87.0"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.1",
@@ -35,7 +35,7 @@
     "@types/react-dom": "^19.1.9",
     "eslint": "^9.36.0",
     "eslint-config-next": "^15.5.29",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.2",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.2"
   },

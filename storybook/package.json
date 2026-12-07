@@ -16,7 +16,7 @@
   "dependencies": {
     "@open-ds/ui": "workspace:*",
     "@tanstack/react-table": "^8.21.3",
-    "lucide-react": "^1.82.0",
+    "lucide-react": "^1.87.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "react-hook-form": "^7.92.0",
@@ -28,7 +28,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^19.3.3",
     "@vitejs/plugin-react": "^6.3.0",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.2",
     "storybook": "^10.6.9",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.2",
