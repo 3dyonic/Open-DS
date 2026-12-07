@@ -67,6 +67,14 @@ npx open-ds fit "a console where analysts triage alerts all day"
 
 Add `--json` to any of these, and to `list`, `show`, `why`, `when` and `context`, for machine-readable output.
 
+## Connect an agent
+
+```bash
+npx open-ds mcp
+```
+
+An MCP server over stdio, or over HTTP with `--http`. It speaks the MCP spec 2026-07-28, and serves clients on the 2025 versions too.
+
 ## Schemes
 
 | Scheme             | For                                                         |

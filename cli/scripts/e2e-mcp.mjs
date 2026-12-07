@@ -4,8 +4,8 @@
 // Prints one JSON line.
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { Client } from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 
 const bin = join(
   fileURLToPath(new URL(".", import.meta.url)),
@@ -13,7 +13,12 @@ const bin = join(
   "bin",
   "open-ds.js",
 );
-const client = new Client({ name: "e2e", version: "1" });
+// OPEN_DS_MCP_PIN=2026-07-28 asks for exactly that spec; without it the client speaks the 2025 one.
+const pin = process.env.OPEN_DS_MCP_PIN;
+const client = new Client(
+  { name: "e2e", version: "1" },
+  { versionNegotiation: { mode: pin ? { pin } : "legacy" } },
+);
 await client.connect(
   new StdioClientTransport({ command: process.execPath, args: [bin, "mcp"] }),
 );

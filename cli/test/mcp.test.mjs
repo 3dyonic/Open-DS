@@ -1,8 +1,13 @@
 // The Open DS MCP server: every tool, the prompts, and the Streamable HTTP transport.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import {
+  Client,
+  InMemoryTransport,
+  StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { fileURLToPath } from "node:url";
 import { createMcpServer, runHttp } from "../src/mcp.mjs";
 import { grammar, loadScheme } from "../src/schemes.mjs";
 
@@ -16,6 +21,11 @@ const call = async (client, name, args = {}) => {
   const r = await client.callTool({ name, arguments: args });
   assert.ok(!r.isError, `${name} failed: ${r.content?.[0]?.text}`);
   return JSON.parse(r.content[0].text);
+};
+
+const reply = async (r) => {
+  const text = await r.text();
+  return JSON.parse(text.match(/^data: (.*)$/m)?.[1] ?? text);
 };
 
 const TOOLS = [
@@ -188,7 +198,7 @@ test("Streamable HTTP: health, then initialize and list tools at /mcp", async ()
           accept: "application/json, text/event-stream",
         },
         body: JSON.stringify(body),
-      }).then((r) => r.json());
+      }).then(reply);
     const init = await post({
       jsonrpc: "2.0",
       id: 1,
@@ -203,6 +213,93 @@ test("Streamable HTTP: health, then initialize and list tools at /mcp", async ()
     const list = await post({ jsonrpc: "2.0", id: 2, method: "tools/list" });
     assert.equal(list.result.tools.length, TOOLS.length);
     assert.equal((await fetch(`${base}/mcp`)).status, 405);
+  } finally {
+    http.close();
+  }
+});
+
+// OD-370: the 2026-07-28 spec, and 2025 clients, from one endpoint.
+for (const [mode, version] of [
+  ["legacy", "2025-11-25"],
+  [{ pin: "2026-07-28" }, "2026-07-28"],
+])
+  test(`Streamable HTTP: a ${version} client lists tools and calls one`, async () => {
+    const http = runHttp({ port: 0 });
+    await new Promise((r) => http.once("listening", r));
+    const client = new Client(
+      { name: "test", version: "1" },
+      { versionNegotiation: { mode } },
+    );
+    try {
+      await client.connect(
+        new StreamableHTTPClientTransport(
+          new URL(`http://127.0.0.1:${http.address().port}/mcp`),
+        ),
+      );
+      assert.equal(client.getNegotiatedProtocolVersion(), version);
+      assert.equal((await client.listTools()).tools.length, TOOLS.length);
+      assert.ok((await call(client, "list_schemes")).length);
+    } finally {
+      await client.close();
+      http.close();
+    }
+  });
+
+test("stdio: a client pinned to 2026-07-28 lists tools and calls one", async () => {
+  const client = new Client(
+    { name: "test", version: "1" },
+    { versionNegotiation: { mode: { pin: "2026-07-28" } } },
+  );
+  try {
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [fileURLToPath(new URL("../bin/open-ds.js", import.meta.url)), "mcp"],
+      }),
+    );
+    assert.equal(client.getNegotiatedProtocolVersion(), "2026-07-28");
+    assert.equal((await client.listTools()).tools.length, TOOLS.length);
+    assert.ok((await call(client, "list_schemes")).length);
+  } finally {
+    await client.close();
+  }
+});
+
+test("server/discover, and results carry resultType, ttlMs and cacheScope", async () => {
+  const http = runHttp({ port: 0 });
+  await new Promise((r) => http.once("listening", r));
+  const post = (method, params = {}) =>
+    fetch(`http://127.0.0.1:${http.address().port}/mcp`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        "mcp-protocol-version": "2026-07-28",
+        "mcp-method": method,
+        ...(params.name && { "mcp-name": params.name }),
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method,
+        params: {
+          ...params,
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+        },
+      }),
+    }).then(reply);
+  try {
+    for (const method of ["server/discover", "tools/list", "prompts/list"]) {
+      const { result } = await post(method);
+      assert.equal(result.resultType, "complete", method);
+      assert.equal(typeof result.ttlMs, "number", method);
+      assert.match(result.cacheScope, /^(public|private)$/, method);
+    }
+    const called = await post("tools/call", { name: "list_schemes", arguments: {} });
+    assert.equal(called.result.resultType, "complete", "tools/call");
   } finally {
     http.close();
   }

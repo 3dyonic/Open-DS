@@ -3479,9 +3479,9 @@ export const CHECKS = {
   "mcp-node-sdk": {
     requires: ["cli/package.json"],
     run: (c) =>
-      /@modelcontextprotocol\/sdk/.test(c.read("cli/package.json"))
+      /"@modelcontextprotocol\/server"/.test(c.read("cli/package.json"))
         ? ok("Node MCP server on the official SDK, inside the open-ds package")
-        : bad("the open-ds package does not depend on @modelcontextprotocol/sdk"),
+        : bad("the open-ds package does not depend on @modelcontextprotocol/server"),
   },
   "mcp-tools": {
     requires: ["cli/src/mcp.mjs"],

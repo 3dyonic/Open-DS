@@ -18,9 +18,9 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import { toNodeHandler } from "@modelcontextprotocol/node";
 import { z } from "zod";
 import { deploy } from "./cli.mjs";
 import {
@@ -977,9 +977,9 @@ export function createMcpServer({ roots = assetRoots() } = {}) {
   return server;
 }
 
-/** Serves over stdio, for a local agent. */
+/** Serves over stdio, for a local agent: the current spec, and the 2025 one for older clients. */
 export async function runStdio(options) {
-  await createMcpServer(options).connect(new StdioServerTransport());
+  serveStdio(() => createMcpServer(options));
 }
 
 /**
@@ -987,6 +987,12 @@ export async function runStdio(options) {
  * mount it next to other routes (the hosted server also serves the site).
  */
 export function mcpHandler({ roots } = {}) {
+  // The SDK serves /mcp: a fresh server per request, the current spec and the 2025 one, no sessions.
+  const limit = { maxRequestBodySize: 1_000_000 };
+  const mcp = toNodeHandler(
+    createMcpHandler(() => createMcpServer({ roots }), limit),
+    limit,
+  );
   return async (req, res) => {
     const path = new URL(req.url, "http://x").pathname;
     if (path === "/" || path === "/health") {
@@ -1001,62 +1007,7 @@ export function mcpHandler({ roots } = {}) {
       );
     }
     if (path !== "/mcp") return res.writeHead(404).end();
-    if (req.method !== "POST") {
-      res.writeHead(405, { allow: "POST", "content-type": "application/json" });
-      return res.end(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          error: { code: -32000, message: "Use POST." },
-          id: null,
-        }),
-      );
-    }
-    let body;
-    try {
-      const chunks = [];
-      let size = 0;
-      for await (const c of req) {
-        size += c.length;
-        if (size > 1_000_000) throw new Error("too large");
-        chunks.push(c);
-      }
-      body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "null");
-    } catch {
-      res.writeHead(400, { "content-type": "application/json" });
-      return res.end(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          error: { code: -32700, message: "Parse error." },
-          id: null,
-        }),
-      );
-    }
-    if (
-      body === null ||
-      (Array.isArray(body) && body.length === 0) ||
-      typeof body !== "object"
-    ) {
-      res.writeHead(400, { "content-type": "application/json" });
-      return res.end(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          error: { code: -32600, message: "Invalid Request." },
-          id: null,
-        }),
-      );
-    }
-    // Stateless: a fresh server and transport per request.
-    const server = createMcpServer({ roots });
-    const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      enableJsonResponse: true,
-    });
-    res.on("close", () => {
-      transport.close();
-      server.close();
-    });
-    await server.connect(transport);
-    await transport.handleRequest(req, res, body);
+    await mcp(req, res);
   };
 }
 

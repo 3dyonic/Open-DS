@@ -16,6 +16,8 @@ pnpm --dir mcp start      # http://0.0.0.0:8787/mcp
 claude mcp add --transport http open-ds http://localhost:8787/mcp
 ```
 
+The server speaks the MCP spec 2026-07-28, and serves clients on the 2025 versions too, over both stdio and HTTP. It keeps no sessions.
+
 No authentication yet; the hosted server at open-ds.dev will add a key.
 
 Every tool is read-only. Taking, initialising and adding return the exact `npx open-ds …` command and the files it writes; the agent runs it. Nothing writes to your disk from the server.

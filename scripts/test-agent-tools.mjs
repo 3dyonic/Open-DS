@@ -165,7 +165,9 @@ async function mcp(name, argv) {
     if (error.cause?.code !== "UND_ERR_SOCKET") throw error;
     return post();
   });
-  const body = await r.json();
+  // A reply is plain JSON or one event on a stream; a client accepts both.
+  const raw = await r.text();
+  const body = JSON.parse(raw.match(/^data: (.*)$/m)?.[1] ?? raw);
   if (body.error) return { error: body.error.message };
   const text = body.result.content[0].text;
   seen.push({ from: `MCP ${name} ${JSON.stringify(argv).slice(0, 80)}`, text });
