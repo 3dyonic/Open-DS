@@ -9,6 +9,8 @@ PORT=3000 pnpm --dir mcp start
 
 Locally, an agent can also run it over stdio from the package: `npx open-ds mcp` (or `node cli/bin/open-ds.js mcp` in this repository).
 
+The server speaks the MCP spec 2026-07-28, and serves clients on the 2025 versions too.
+
 Connect Claude Code to a running server:
 
 ```bash

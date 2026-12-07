@@ -136,8 +136,7 @@ test("the data is built once per scheme and brand", () => {
 
 test("every token: the MCP answer and the CLI's --json are byte-equal to the entry in the data", async () => {
   const { createMcpServer } = await import("../src/mcp.mjs");
-  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
-  const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
+  const { Client, InMemoryTransport } = await import("@modelcontextprotocol/client");
   const [x, y] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: "test", version: "1" });
   await Promise.all([createMcpServer().connect(x), client.connect(y)]);
