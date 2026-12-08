@@ -320,7 +320,8 @@
         "json-files-validate",
         "storybook-build",
         "site-build",
-        "anatomy-text-from-samples"
+        "anatomy-text-from-samples",
+        "anatomy-plugin-builds"
       ]
     },
     {
