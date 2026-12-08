@@ -43,7 +43,7 @@ Edit `overlay.json`, then run `npx open-ds build` in the project. The build chec
 
 ### Upgrade
 
-`npx open-ds upgrade` moves the source to the installed open-ds version. It reads the old source from the open-ds version in `open-ds.lock`, from npm, and compares three things: the old source, the new source and `overlay.json`.
+`npx open-ds upgrade` moves the source to the installed open-ds version. It reads the old source from the open-ds version in `open-ds.lock`, from npm, and compares three things: the old source, the new source and `overlay.json`. It also updates `tokens/src` and `tokens/themes.json`: a value you did not edit takes the new source's value, and an edit stays and is named. A token the new source removes stays while your code or another token still uses it, and is named. A project that open-ds 0.4.0 upgraded still holds the token files of its first version: run `npx open-ds upgrade --from-package <that version>` to move them.
 
 - A source change that the overlay does not touch applies quietly. The upgrade names the scopes it changed.
 - An overlay entry on a value the source also changed is a conflict. The upgrade shows your value, the old one and the new one, and writes nothing. Run it again with `--keep <id>` to keep yours, or `--take <id>` to take the source's. `--keep all` and `--take all` decide every conflict.

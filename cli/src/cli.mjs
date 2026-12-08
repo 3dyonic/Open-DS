@@ -372,8 +372,28 @@ function printReview(review) {
 }
 
 /** What an upgrade did, or what stops it. */
-function printUpgrade(r) {
-  if (r.status === "current") return console.log(`The source is current (${r.to}). Nothing to upgrade.`);
+const olderTokens = (version) =>
+  `! Much of tokens/src differs from the version on record. If an upgrade left it behind, run: open-ds upgrade --from-package ${version || "<the version that made the project>"}`;
+
+/** What an upgrade did in tokens/, and what it left. */
+function printTokens(r) {
+  if (r.tokenFiles.length) console.log(`Updated ${r.tokenFiles.length} files in tokens/ for the new source. Run: npm run tokens`);
+  if (r.edited.length) console.log(`Kept your edits in tokens/src:\n${r.edited.map((e) => `  ${e}`).join("\n")}`);
+  if (r.inUse.length)
+    console.log(`The new source removes these. They stay in tokens/src because your project still uses them:\n${r.inUse.map((e) => `  ${e}`).join("\n")}`);
+}
+
+export function printUpgrade(r) {
+  if (r.status === "current") {
+    console.log(`The source is current (${r.to}). Nothing to upgrade.`);
+    if (r.olderTokens !== undefined) console.log(olderTokens(r.olderTokens));
+    return;
+  }
+  if (r.status === "tokens") {
+    printTokens(r);
+    if (!r.tokenFiles.length) console.log("The source is current, and tokens/ needed no change.");
+    return;
+  }
   console.log(`Source ${r.from} → ${r.to}. Scopes the source changed: ${r.scopes.join(", ") || "none"}.`);
   if (r.migrations.length) console.log(`Migrations run on ${PROJECT_FILES.overlay}: ${r.migrations.join(", ")}.`);
   if (r.carried || r.notCarried.length) console.log(`Carried ${r.carried} differences from scheme.json into ${PROJECT_FILES.overlay}.`);
@@ -397,6 +417,8 @@ function printUpgrade(r) {
   const pages = r.build.written.filter((f) => !f.startsWith("build/") && f !== PROJECT_FILES.lock);
   if (pages.length) console.log(`Wrote ${pages.length} docs and agent files again from the scheme.`);
   if (r.carried) console.log(`scheme.json stays for the files that still read it. Point them at ${PROJECT_FILES.built}, then delete it.`);
+  printTokens(r);
+  if (r.olderTokens !== undefined) console.log(olderTokens(r.olderTokens));
   for (const w of r.build.warnings) console.log(`! ${w}`);
   printReview(r.build.review);
   console.log(
@@ -488,7 +510,7 @@ export async function run(argv) {
         fromPackage: flag(args, "--from-package", undefined),
       });
       out(r, () => printUpgrade(r));
-      return r.status === "upgraded" || r.status === "current" ? 0 : 1;
+      return ["upgraded", "current", "tokens"].includes(r.status) ? 0 : 1;
     }
     if (cmd === "build") {
       const dir = resolve(flag(args, "--out", "build/schemes"));
