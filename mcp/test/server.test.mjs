@@ -4,6 +4,12 @@ import { spawn } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+// A reply is plain JSON or one event on a stream; a client accepts both.
+const reply = async (r) => {
+  const text = await r.text();
+  return JSON.parse(text.match(/^data: (.*)$/m)?.[1] ?? text);
+};
+
 const entry = fileURLToPath(new URL("../server.mjs", import.meta.url));
 
 test("the host serves /health and /mcp", async () => {
@@ -26,7 +32,7 @@ test("the host serves /health and /mcp", async () => {
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
     });
     assert.ok(
-      (await r.json()).result.tools.some((t) => t.name === "list_schemes"),
+      (await reply(r)).result.tools.some((t) => t.name === "list_schemes"),
     );
   } finally {
     child.kill();

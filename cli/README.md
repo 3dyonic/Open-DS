@@ -21,7 +21,7 @@ npx open-ds create my-ds --scheme dense-data
 | `src/components/ui/`              | The scheme's components, built on shadcn/ui and Radix and themed by its tokens.                                                       |
 | `stories/`                        | A Storybook of every component, with the scheme's own content.                                                                        |
 | `docs/`                           | Docusaurus docs: reasons, voice, foundations, components and themes.                                                                  |
-| `overlay.json`                    | Your changes to the source scheme: answers, picks, usage rules and tokens, each with a why and a because. Edit it, then `open-ds build`. |
+| `overlay.json`                    | Your changes to the source scheme: answers, picks, usage rules and tokens, each with a why and a because. Edit it, then `npm run tokens`. |
 | `build/scheme.json`               | The scheme the build joins from the source and the overlay: every answer with its why and because, every usage rule and the voice.    |
 | `open-ds.lock`                    | The versions and hashes the scheme was built from.                                                                                    |
 | `AGENTS.md`, `.claude/skills/`    | What a coding agent reads before it writes UI.                                                                                        |
@@ -66,6 +66,14 @@ npx open-ds fit "a console where analysts triage alerts all day"
 `check` lists raw colors and sizes, components the scheme does not carry, variants it does not use and a `context/` that no longer matches the scheme, and exits 1 when it finds any. Each finding names the booklet section that answers it. `copy` checks a label or message against the voice. `change` plans a change without making it. `token` finds the token for an intent. `fit` ranks the schemes against a product.
 
 Add `--json` to any of these, and to `list`, `show`, `why`, `when` and `context`, for machine-readable output.
+
+## Connect an agent
+
+```bash
+npx open-ds mcp
+```
+
+An MCP server over stdio, or over HTTP with `--http`. It speaks the MCP spec 2026-07-28, and serves clients on the 2025 versions too.
 
 ## Schemes
 

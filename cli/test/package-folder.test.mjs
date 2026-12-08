@@ -50,7 +50,13 @@ test("create --from builds the project from the folder's overlay", () => {
   assert.equal(projectScheme(dir).tokens.brands.default.theme.base.radius.control.$value, "{radius.4}");
   assert.equal(readLock(dir).built.sha256, readLock(folder).built.sha256, "the project builds the same scheme as the folder");
   const theme = JSON.parse(readFileSync(join(dir, "tokens/src/theme/default.tokens.json"), "utf8"));
-  assert.equal(Object.values(theme)[0].theme.base.radius.control.$value, "{radius.4}", "the token source carries the edit");
+  assert.equal(
+    Object.values(theme)[0].theme.base.radius.control.$value,
+    source.tokens.brands.default.theme.base.radius.control.$value,
+    "the token source keeps the source scheme's value",
+  );
+  const values = JSON.parse(readFileSync(join(dir, PROJECT_FILES.values), "utf8")).values;
+  assert.deepEqual(values.map((v) => [v.tier, v.path, v.value]), [["theme", "radius.control", "{radius.4}"]], "the edit is laid over it");
 });
 
 test("a changed file in the folder fails the hash check and writes nothing", () => {

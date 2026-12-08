@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { guidanceFor } from "./guidance.mjs";
+import { resolvedValues } from "./tokens.mjs";
 import { SCHEME_ROOT, isSplitGrammar, joinGrammar, joinScheme, splitGrammar, splitScheme } from "./scheme-layout.mjs";
 import { withDefaults, withoutDefaults } from "./scheme-defaults.mjs";
 import { withGenerated, withoutGenerated } from "./scheme-generated.mjs";
@@ -274,14 +275,32 @@ export function when(scheme, query, g = grammar()) {
   };
 }
 
-/** The resolved value of a token path in each theme of a scheme, from the built tokens. */
-export function valuesFor(schemeId, path, roots = assetRoots()) {
-  const index = readJson(join(roots.tokens, "index.json")).schemes.find(
-    (s) => s.id === schemeId,
-  );
+/** A scheme, or the shipped scheme an id names. A project passes its own: no shipped id finds it. */
+export const schemeOf = (scheme, roots = assetRoots()) => (typeof scheme === "string" ? loadScheme(scheme, roots) : scheme);
+
+const resolved = new WeakMap();
+/** The themes of a scheme given as data, each with its resolved values. */
+const ownThemes = (scheme) => {
+  if (!resolved.has(scheme))
+    resolved.set(scheme, scheme.themes.map((t) => ({ id: t.id, tree: resolvedValues(scheme, t.brand, t.mode) })));
+  return resolved.get(scheme);
+};
+
+/**
+ * The resolved value of a token path in each theme. A shipped scheme named by id reads the built tokens;
+ * a scheme given as data is resolved from its own tokens.
+ */
+export function valuesFor(scheme, path, roots = assetRoots()) {
+  const themes =
+    typeof scheme === "string"
+      ? (readJson(join(roots.tokens, "index.json")).schemes.find((s) => s.id === scheme)?.themes ?? []).map((t) => ({
+          id: t.id,
+          tree: readJson(join(roots.tokens, scheme, `${t.id}.tokens.json`)),
+        }))
+      : ownThemes(scheme);
   const values = {};
-  for (const t of index?.themes ?? []) {
-    let node = readJson(join(roots.tokens, schemeId, `${t.id}.tokens.json`));
+  for (const t of themes) {
+    let node = t.tree;
     for (const part of path.split(/[./]/)) node = node?.[part];
     values[t.id] = node;
   }

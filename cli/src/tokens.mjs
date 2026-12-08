@@ -148,3 +148,36 @@ export const publicPaths = (scheme) =>
       flatTokens(t).map(([p]) => p),
     ),
   );
+
+/** A composite value as the token build writes it in CSS: an easing curve, or one or more shadows. */
+const asCss = (v) => {
+  if (Array.isArray(v) && v.length === 4 && v.every((x) => typeof x === "number")) return `cubic-bezier(${v.join(", ")})`;
+  const shadow = (s) => [s.inset && "inset", s.offsetX, s.offsetY, s.blur, s.spread, s.color].filter(Boolean).join(" ");
+  if (Array.isArray(v) && v.every((x) => x?.offsetX !== undefined)) return v.map(shadow).join(", ");
+  return v?.offsetX !== undefined ? shadow(v) : v;
+};
+
+/**
+ * The resolved values of one brand and mode, as the token build writes <theme>.tokens.json. It reads
+ * only the scheme given, so a project's pages show its own values, not those of the shipped source.
+ */
+export function resolvedValues(scheme, brand, mode) {
+  const tree = themeTokens(scheme, brand, mode);
+  const resolve = (v) => {
+    if (typeof v === "string") {
+      const whole = /^\{([^{}]+)\}$/.exec(v);
+      if (whole) return resolve(tokenAt(tree, whole[1])?.$value);
+      return v.replace(/\{([^{}]+)\}/g, (_, path) => resolve(tokenAt(tree, path)?.$value));
+    }
+    if (Array.isArray(v)) return v.map(resolve);
+    if (isObject(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, resolve(x)]));
+    return v;
+  };
+  const values = (node) =>
+    Object.fromEntries(
+      Object.entries(node)
+        .filter(([k, v]) => !k.startsWith("$") && isObject(v))
+        .map(([k, v]) => [k, "$value" in v ? asCss(resolve(v.$value)) : values(v)]),
+    );
+  return values(tree);
+}

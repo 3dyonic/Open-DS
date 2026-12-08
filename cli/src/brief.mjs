@@ -15,7 +15,7 @@ import {
 import { dirname, join } from "node:path";
 import { context, TASKS } from "./context.mjs";
 import { builtComponents, componentsFor } from "./components.mjs";
-import { assetRoots, grammar, loadScheme } from "./schemes.mjs";
+import { assetRoots, grammar, schemeOf } from "./schemes.mjs";
 
 /** Size limits in bytes. A route is the booklets it lists, not AGENTS.md. */
 export const BUDGET = { agents: 4000, booklet: 3000, route: 8000, page: 3000 };
@@ -477,7 +477,7 @@ export function brief(
         : []),
     ].join("\n");
   }
-  const scheme = loadScheme(schemeId, roots);
+  const scheme = schemeOf(schemeId, roots);
   const carried = componentsFor(scheme, roots);
   const body =
     c.kind === "task"
@@ -597,7 +597,7 @@ export function contextReadme(scheme) {
 export function booklets(scheme, g, components, roots = assetRoots()) {
   const out = {};
   const put = (kind, id) => {
-    const text = brief(scheme.id, id, { roots, g });
+    const text = brief(scheme, id, { roots, g });
     if (text) out[bookletPath(kind, id)] = text;
   };
   for (const id of components) put("component", id);
@@ -625,8 +625,18 @@ export function briefForFile(
   return [
     `Context for ${path}: ${list.join(", ")}. AGENTS.md applies too.`,
     "",
-    ...list.map((f) => brief(scheme.id, target(f), { roots, g })),
+    ...list.map((f) => brief(scheme, target(f), { roots, g })),
   ].join("\n");
+}
+
+/**
+ * The components a project's context/ covers: the list open-ds.json records, which create and build
+ * use too. A project without one gets the files in src/components/ui.
+ */
+export function contextComponents(dir, roots = assetRoots()) {
+  const record = join(dir, "open-ds.json");
+  const listed = existsSync(record) ? JSON.parse(readFileSync(record, "utf8")).components : null;
+  return listed ?? projectComponents(dir, roots);
 }
 
 /** The components a project has: its src/components/ui files that Open DS builds. */

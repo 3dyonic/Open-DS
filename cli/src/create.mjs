@@ -14,11 +14,11 @@ import {
 } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { tokenSourceFiles } from "./token-source.mjs";
 import { agentsMd, skillSection } from "./agents.mjs";
-import { booklets } from "./brief.mjs";
 import { baseCss, componentsFor, packagesFor, withImports } from "./components.mjs";
 import { compositeComponents, compositePackages, docSiteFiles } from "./doc-site.mjs";
-import { docsLlms, docsPages } from "./docs.mjs";
+import { generatedFiles, recordGenerated, RECORD } from "./generated.mjs";
 import { emptyOverlay } from "./overlay.mjs";
 import { schemeValidator } from "./build.mjs";
 import { packageSource, readPackageFolder } from "./package-folder.mjs";
@@ -87,7 +87,7 @@ function readme(scheme, name, brands) {
     "| `src/styles/index.css` | Tailwind, the built tokens, the theme and the base styles. |",
     "| `stories/` | Storybook stories, with the usage rules next to each component. |",
     "| `docs/` | The Docusaurus docs: reasons, voice, foundations, components, themes. |",
-    "| `overlay.json` | Your changes to the source scheme: answers, picks, usage rules and tokens, each with a why and a because. Edit it, then run `npx open-ds build`. |",
+    "| `overlay.json` | Your changes to the source scheme: answers, picks, usage rules and tokens, each with a why and a because. Edit it, then run `npm run tokens`. Its values win over `tokens/src/`. |",
     "| `build/scheme.json` | The answer map that the build joins from the source and your overlay: every decision with why and because, every usage rule, the voice. Do not edit it. |",
     "| `open-ds.lock` | The versions and hashes the scheme was built from. `npx open-ds upgrade` moves it to a new source. |",
     "| `AGENTS.md`, `context/`, `.claude/skills/` | What a coding agent reads before it writes UI. AGENTS.md holds the rules that always apply; `context/` holds one short booklet per component, color and task, and a router (`index.json`) that says what to load for a file. |",
@@ -103,7 +103,7 @@ function readme(scheme, name, brands) {
     "",
     "## Change the scheme",
     "",
-    "Write each change in `overlay.json`, with a why and a because, then run `npx open-ds build`. A changed answer moves no value: the build lists the rules, variants and picks that cite it. Edit each one in the overlay, or add its id to `reviewed`. `npx open-ds build --strict` fails while any item is open.",
+    "Write each change in `overlay.json`, with a why and a because, then run `npm run tokens`: it builds the scheme and lays the changed values over `tokens/src/` in the CSS. A changed answer moves no value: the build lists the rules, variants and picks that cite it. Edit each one in the overlay, or add its id to `reviewed`. `npx open-ds build --strict` fails while any item is open.",
     "",
     "## Built on open source",
     "",
@@ -203,41 +203,10 @@ export function createProject(
 
   // The token source, as DTCG files the team owns and edits: one file per group, in folders.
   // Semantic descriptions come from the grammar's guidance, written once for every scheme.
-  const t = withGuidance(scheme, g).tokens;
-  const groups = (tree) =>
-    Object.entries(tree).filter(([k]) => !k.startsWith("$"));
-  // Primitives: color/<hue>, font/<part>, motion/<duration|easing>, and one file for each other group.
-  for (const [group, node] of groups(t.primitive)) {
-    if (group === "color" || group === "font")
-      for (const [part, sub] of groups(node))
-        write(
-          `tokens/src/primitive/${group}/${part}.tokens.json`,
-          json({ [group]: { [part]: sub } }),
-        );
-    else if (group === "duration" || group === "easing")
-      write(
-        `tokens/src/primitive/motion/${group}.tokens.json`,
-        json({ [group]: node }),
-      );
-    else
-      write(
-        `tokens/src/primitive/${group}.tokens.json`,
-        json({ [group]: node }),
-      );
-  }
-  // Themes: one file per brand, with its base, light and dark picks.
-  for (const b of brands)
-    write(
-      `tokens/src/theme/${b}.tokens.json`,
-      json({ [themeName(scheme.id, b)]: { theme: t.brands[b].theme } }),
-    );
-  // Semantics and component keys: one file per group.
-  for (const [group, node] of groups(t.semantic))
-    write(`tokens/src/semantic/${group}.tokens.json`, json({ [group]: node }));
-  for (const [group, node] of groups(t.component))
-    write(`tokens/src/component/${group}.tokens.json`, json({ [group]: node }));
-  if (t.content)
-    write("tokens/src/content.tokens.json", json({ content: t.content }));
+  // The values are the source's: what the overlay changes is laid over them by tokens/build.mjs,
+  // so removing an overlay entry brings the source's value back.
+  const t = withGuidance(source, g).tokens;
+  for (const [rel, data] of Object.entries(tokenSourceFiles(source, g, (b) => themeName(scheme.id, b)))) write(rel, json(data));
   // Every folder says what it holds and its rules, for people and agents.
   for (const [dir, text] of Object.entries(tokenReadmes(scheme)))
     write(`tokens/src/${dir}README.md`, text);
@@ -392,29 +361,20 @@ export function createProject(
     ),
   );
 
-  // The docs pages, and the composites their directives name.
+  // The composites the docs pages' directives name.
   for (const [rel, text] of Object.entries(
     docSiteFiles(roots, {
       components: withImports(compositeComponents(roots), roots),
     }),
   ))
     write(`docs/src/${rel}`, text);
-  const pages = docsPages(scheme, g, roots, { tokensId: source.id });
-  for (const [rel, text] of Object.entries(pages))
-    write(`docs/docs/${rel}`, text);
-  write("docs/static/llms.txt", docsLlms(scheme, pages));
-
-  // The agent files.
+  // The docs pages, llms.txt and the agent files: everything open-ds build writes again later.
   const defaultBrand = brands.length > 1 ? order[0] : null;
-  write(
-    "AGENTS.md",
-    agentsMd(scheme, g, { brand: defaultBrand, components, project: true }),
-  );
-  // The booklets and the router: the context engine's short answers, as files.
-  for (const [rel, text] of Object.entries(
-    booklets(scheme, g, components, roots),
-  ))
-    write(`context/${rel}`, text);
+  const generated = generatedFiles(scheme, g, roots, { components, brand: defaultBrand });
+  for (const [rel, text] of Object.entries(generated)) write(rel, text);
+  recordGenerated(dir, generated);
+  files.push(RECORD);
+
   write(
     ".claude/skills/open-ds/SKILL.md",
     readFileSync(join(roots.skills, "open-ds", "SKILL.md"), "utf8") +
