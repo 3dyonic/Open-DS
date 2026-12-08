@@ -19,11 +19,29 @@ Five schemes ship today: Dense data, Content first, Accessible first, Multi-bran
 
 ## Take a scheme
 
+Make a whole design system project:
+
+```bash
+npx open-ds create my-design-system --scheme dense-data
+```
+
+Or add a scheme to an app you have:
+
 ```bash
 npx open-ds init dense-data
 ```
 
-That is the command once the package is published. It writes the tokens, the components, `AGENTS.md`, the agent skill and, with `--docs`, the design system's own docs into your project. Until then, test the package locally: see [TESTING.md](TESTING.md).
+`init` writes the tokens, the components, `AGENTS.md`, the agent skill and, with `--docs`, the design system's own docs into your app.
+
+## Make it yours
+
+These work in a project that `create` made:
+
+- Write changes in `overlay.json`, then run `npm run tokens`. The code, Storybook and docs follow.
+- Run `npx open-ds scheme new <id> --from <scheme> --overlay overlay.json` when `overlay.json` cannot hold a change. It copies the project's scheme. It does not start an empty one.
+- Run `npx open-ds kit` to make the project's Figma kit.
+
+Details: [the open-ds package readme](cli/README.md).
 
 ## Work on Open DS
 

@@ -2,7 +2,7 @@
 
 > Open DS is a finite grammar for design systems. A scheme is one full set of answers to it, each with a reason. A scheme deploys as a full design system: Style Dictionary tokens (light and dark), shadcn-style components on component keys, Storybook, docs, AGENTS.md, an agent skill and an MCP server.
 
-Pick a scheme by its use_when and avoid_when. Deploy it with the CLI (`open-ds init <scheme>`) or the MCP tool `deploy`. While building UI, follow the scheme's usage rules (`when_to_use`) and voice; explain decisions with `why`.
+Pick a scheme by its use_when and avoid_when. Make a project with `open-ds create <dir> --scheme <scheme>`, or add the scheme to an app with `open-ds init <scheme>`; the MCP tools `plan_create` and `plan_init` return the command. While building UI, follow the scheme's usage rules (`when_to_use`) and voice; explain decisions with `why`.
 
 ## Schemes
 
@@ -12,6 +12,12 @@ Pick a scheme by its use_when and avoid_when. Deploy it with the CLI (`open-ds i
 - [Dense data](https://raw.githubusercontent.com/3dyonic/Open-DS/RC1/schemes/dense-data/scheme.json): id dense-data. Compact, exact and quiet, for analysts who scan alerts and compare signals all day. Use when: Security operations, threat detection, model monitoring, admin panels and analytics: many records, daily expert users, mouse and keyboard.
 - [Multi-brand](https://raw.githubusercontent.com/3dyonic/Open-DS/RC1/schemes/multi-brand/scheme.json): id multi-brand. Customer screens for several brands, often on phones: sign-up, checkout, account. Components never change; brand primitives do. Use when: Companies that sell to customers under several brands, or white-label products shown to their clients' customers: sign-up, checkout, account and product pages.
 
+## Change a scheme
+
+- In a project that `open-ds create` made, write each change in `overlay.json`, with a why and a because, then run `npm run tokens`. The code, Storybook, docs, AGENTS.md and context/ follow.
+- When `overlay.json` cannot hold a change, run `open-ds scheme new <id> --from <scheme> --overlay overlay.json`. It copies the project's scheme (it does not start an empty one); then edit in the `schemes` folder. The MCP tool `plan_scheme_new` returns the command.
+- For Figma, run `open-ds kit` in the project. It writes a development plugin named "Generate new kit" to `figma-kit/`.
+
 ## Grammar and formats
 
 - [Grammar](https://raw.githubusercontent.com/3dyonic/Open-DS/RC1/schemes/grammar.json): 9 reason groups, 12 scopes (each answers the same 5 method questions: roles, how many, how defined, values, lands in), 81 questions, 57 situations, 1453 component keys
@@ -20,8 +26,8 @@ Pick a scheme by its use_when and avoid_when. Deploy it with the CLI (`open-ds i
 
 ## Tools
 
-- [CLI](https://raw.githubusercontent.com/3dyonic/Open-DS/RC1/cli/README.md): list, show, why, when, init, add
-- [MCP server](https://raw.githubusercontent.com/3dyonic/Open-DS/RC1/mcp/README.md): list_schemes, get_scheme, get_answer, why, when_to_use, compare_schemes, get_inventory, what_moves, get_key, plan_create, plan_init, plan_add; the skills as prompts
+- [CLI](https://raw.githubusercontent.com/3dyonic/Open-DS/RC1/cli/README.md): list, show, why, when, create, init, add, build, change, scheme new, kit
+- [MCP server](https://raw.githubusercontent.com/3dyonic/Open-DS/RC1/mcp/README.md): list_schemes, get_scheme, get_answer, why, when_to_use, compare_schemes, get_inventory, what_moves, get_key, plan_create, plan_init, plan_add, plan_change, plan_scheme_new; the skills as prompts
 - [Agent skill](https://raw.githubusercontent.com/3dyonic/Open-DS/RC1/skills/open-ds/SKILL.md): how an agent picks, deploys and follows a scheme
 - [AGENTS.md](https://raw.githubusercontent.com/3dyonic/Open-DS/RC1/AGENTS.md): how to work on this repository
 

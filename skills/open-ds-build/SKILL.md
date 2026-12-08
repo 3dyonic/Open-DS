@@ -45,7 +45,7 @@ Each component and variant has a decision behind it. Build with those decisions,
 12. To find the token or key for an intent, call `find_token` or run `open-ds token <scheme> <words>`.
 13. Before you use a color, read its guidance with `get_context <token>`.
 14. Use only the scheme's CSS variables and component keys. Write no raw colors, sizes or spacing. Spacing is never a number: between things use a role (`gap-section`, `p-container`), inside a component a map step (`p-map-x6`). See them with `get_component_spacing_map` or `open-ds spacing <scheme>`.
-15. To change a look, change its component key, for example `--button-radius`.
+15. To change a look, change its component key, for example `--button-radius`. In a project with `overlay.json`, write the change there.
 16. Build the light theme first. Then check the dark theme.
 17. Write the words with `open-ds-write`.
 18. To explain a decision, call `why` with the question id or the component key.

@@ -30,6 +30,26 @@ Then `npm install` and `npm run storybook` or `npm run docs`. The code is copied
 
 `open-ds export --out <folder>` writes a scheme as a package folder (the manifest, the overlay, the lockfile and the built file). `open-ds create <dir> --from <folder>` makes a project from it after a hash check.
 
+## Change it
+
+In a created project, write each change in `overlay.json`, with a why and a because. Then run `npm run tokens`. The change reaches the CSS, the components, Storybook, the docs, `AGENTS.md` and `context/`.
+
+When `overlay.json` cannot hold a change, such as a new radius or a new brand, give the project its own scheme. It starts as a copy, not empty:
+
+```bash
+npx open-ds scheme new my-scheme --from dense-data --overlay overlay.json
+```
+
+It writes the scheme into `schemes/`, and `schemes/README.md` says where to edit. `upgrade` and `export` do not move such a project.
+
+For Figma, run this in the project:
+
+```bash
+npx open-ds kit
+```
+
+It writes the project's kit to `figma-kit/`: a development plugin named "Generate new kit", with the variables, text styles and components. Nothing is published.
+
 ## Add it to an existing app
 
 ```bash

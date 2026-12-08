@@ -50,7 +50,7 @@ The MCP server serves the same five skills as prompts.
 10. Before you use a color, read its booklet with `get_context` or `open-ds context <scheme> <token>`.
 11. Use only components in `src/components/ui` and the scheme's CSS variables.
 12. Write no raw colors, sizes or spacing.
-13. To change a look, change its component key, for example `--button-radius`. Do not edit the component.
+13. To change a look, change its component key, for example `--button-radius`. Do not edit the component. In a project with `overlay.json`, write the change there.
 14. To explain a decision, call `why` or run `open-ds why <scheme> <id>`. Quote the answer and its reason.
 15. To see everything one answer decided, call `get_decision_reference` with its question id, or run `open-ds decisions <scheme> <id>`.
 16. Before you finish, call `check_ui` or run `open-ds check`. Fix each finding.
