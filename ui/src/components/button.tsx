@@ -56,12 +56,22 @@ export interface ButtonProps extends React.ComponentProps<"button">, VariantProp
   asChild?: boolean;
 }
 
-export function Button({ className, variant, size, asChild = false, disabled, onClick, ...props }: ButtonProps) {
+export function Button({
+  className,
+  variant,
+  size,
+  asChild = false,
+  disabled,
+  onClick,
+  "aria-disabled": ariaDisabled,
+  ...props
+}: ButtonProps) {
   const Comp = asChild ? Slot.Root : "button";
   return (
     <Comp
       data-slot="button"
-      aria-disabled={disabled || undefined}
+      // A parent may pass its own aria-disabled, often empty. It never removes the mark disabled sets.
+      aria-disabled={disabled || ariaDisabled}
       onClick={
         disabled
           ? (e: React.MouseEvent<HTMLButtonElement>) => {

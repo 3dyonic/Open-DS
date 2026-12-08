@@ -5,6 +5,7 @@ import { test } from "node:test";
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as UI from "../src/index";
+import { Calendar } from "../src/components/calendar";
 import { grammar } from "../../cli/src/schemes.mjs";
 
 const here = join(import.meta.dirname, "..");
@@ -149,4 +150,39 @@ test("a disabled Button stays focusable and announced, and its click is blocked 
   el.props.onClick({ preventDefault() {}, stopPropagation() {} });
   assert.equal(clicked, false);
   assert.match(renderToStaticMarkup(<UI.Button size="large">Join</UI.Button>), /var\(--button-large-height\)/);
+});
+
+test("a Button stays marked disabled when a parent passes an empty aria-disabled", () => {
+  const html = renderToStaticMarkup(
+    <UI.Button disabled aria-disabled={undefined}>
+      Save
+    </UI.Button>,
+  );
+  assert.match(html, /aria-disabled="true"/);
+});
+
+test("a disabled day is announced as disabled and wears the calendar's colors", () => {
+  const month = new Date(2026, 11, 1);
+  const disabled = { before: new Date(2026, 11, 10) };
+  const day = (html: string, date: string) =>
+    html.match(new RegExp(`data-day="${date}"[^>]*>(?:(?!</td>).)*?(<button[^>]*>)`))![1];
+  // Button's own fill for a disabled button must not reach a day.
+  const buttonFill = /aria-disabled:bg-\[var\(--button-disabled-background\)\]/;
+
+  const one = renderToStaticMarkup(<Calendar mode="single" month={month} disabled={disabled} />);
+  assert.match(day(one, "2026-12-02"), /aria-disabled="true"/);
+  assert.match(day(one, "2026-12-02"), /aria-disabled:text-\[color:var\(--calendar-day-disabled-label\)\]/);
+  assert.doesNotMatch(day(one, "2026-12-02"), buttonFill);
+  assert.doesNotMatch(day(one, "2026-12-15"), /aria-disabled="true"/);
+  // No day reaches past its own box, so a click beside a disabled day cannot pick its neighbor.
+  for (const date of ["2026-12-02", "2026-12-15"]) assert.match(day(one, date), /after:hidden/);
+
+  // A picked day keeps its fill, and no hover can paint over it.
+  const picked = renderToStaticMarkup(
+    <Calendar mode="multiple" month={month} disabled={disabled} selected={[new Date(2026, 11, 3)]} />,
+  );
+  assert.match(day(picked, "2026-12-03"), /aria-disabled="true"/);
+  assert.match(day(picked, "2026-12-03"), /data-selected-single="true"/);
+  assert.match(day(picked, "2026-12-03"), /pointer-events-none/);
+  assert.doesNotMatch(day(picked, "2026-12-03"), /aria-disabled:bg-transparent/);
 });

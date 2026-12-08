@@ -178,6 +178,15 @@ function CalendarDayButton({ className, day, modifiers, ...props }: React.Compon
       data-range-middle={modifiers.range_middle}
       className={cn(
         "flex aspect-square size-auto w-full min-w-(--cell-size) flex-col gap-[var(--calendar-gap-2)] leading-none [font-weight:var(--calendar-font-weight-2)] group-data-[focused=true]/day:relative group-data-[focused=true]/day:z-10 group-data-[focused=true]/day:border-[color:var(--calendar-border-2)] group-data-[focused=true]/day:ring-[length:var(--calendar-focus)] group-data-[focused=true]/day:ring-[color:var(--calendar-focus-ring)] group-data-[focused=true]/day:ring-offset-[length:var(--calendar-focus-offset)] group-data-[focused=true]/day:ring-offset-[color:var(--calendar-focus-ring-offset-color)] data-[range-end=true]:rounded-[var(--calendar-radius)] data-[range-end=true]:rounded-r-[var(--calendar-radius)] data-[range-end=true]:bg-[color:var(--calendar-day-range-ends-background)] data-[range-end=true]:text-[color:var(--calendar-day-range-ends-label)] data-[range-middle=true]:rounded-none data-[range-middle=true]:bg-[color:var(--calendar-day-range-background)] data-[range-middle=true]:text-[color:var(--calendar-day-range-label)] data-[range-start=true]:rounded-[var(--calendar-radius)] data-[range-start=true]:rounded-l-[var(--calendar-radius)] data-[range-start=true]:bg-[color:var(--calendar-day-range-ends-background)] data-[range-start=true]:text-[color:var(--calendar-day-range-ends-label)] data-[selected-single=true]:bg-[color:var(--calendar-day-selected-background)] data-[selected-single=true]:text-[color:var(--calendar-day-selected-label)] [&>span]:text-[length:var(--calendar-font-size-2)]/[var(--calendar-line-height-2)] [&>span]:opacity-70",
+        // Days sit edge to edge, so a day takes clicks only inside its own box. Button's larger hit area would
+        // reach into the next day.
+        "after:hidden",
+        // Button paints a disabled button as a filled one. A day that cannot be picked is quiet text instead, and a
+        // picked one keeps its fill. It takes no pointer events, so no hover paints over it.
+        modifiers.disabled && "pointer-events-none",
+        modifiers.disabled &&
+          !modifiers.selected &&
+          "aria-disabled:bg-transparent aria-disabled:text-[color:var(--calendar-day-disabled-label)]",
         defaultClassNames.day,
         className,
       )}
