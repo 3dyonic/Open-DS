@@ -89,7 +89,7 @@ export function overlayProblems(source, overlay, g) {
   for (const t of overlay.tokens ?? []) {
     const token = tokenAt(source.tokens, t.path);
     if (!token)
-      problems.push(`tokens: ${source.id} has no token ${t.path}. Change one the scheme has, or remove the entry. An overlay cannot add a token.`);
+      problems.push(`tokens: ${source.id} has no token ${t.path}. Change one the scheme has, or remove the entry. An overlay cannot add a token. For another type size, spacing or control height, set the semantic token that uses it.`);
     else {
       const shape = shapeProblem(token, t.value, source);
       if (shape) problems.push(`${entryKey.tokens(t)}: ${shape}`);

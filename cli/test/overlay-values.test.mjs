@@ -192,6 +192,37 @@ test("a finding reached through a link names the entry, and a px value is read a
   assert.doesNotMatch(findings(join_(source, entry("semantic.space.gap.group", "20px"))).join(" "), /320px/);
 });
 
+test("a set size close to its neighbors builds and is reported, also where the source already misses", () => {
+  const r = join_(loadScheme("dense-data"), entry("semantic.type.heading.font-size", "{font.size.8}"));
+  assert.ok(r.ok, findings(r).join(" | "));
+  assert.match(r.review.broken.join(" "), /sizes-step-apart: .*type\.heading\.font-size 8px/);
+});
+
+const pick = (mode, token, v) => ({ brand: "default", mode, token, value: v, why: "A new brand color.", because: ["shape.values"] });
+const red = (mode) => pick(mode, "theme.color.action.primary.@", `{color.red.${mode}.600}`);
+
+test("a color pick is not refused by a rule between colors; the build reports it", () => {
+  const source = loadScheme("dense-data");
+  const picks = ["light", "dark"].map((mode) => ({ ...red(mode), value: source.tokens.brands.default.theme[mode].color.action.danger["@"].$value }));
+  const r = join_(source, { picks });
+  assert.ok(r.ok, findings(r).join(" | "));
+  assert.match(r.review.broken.join(" "), /danger-apart-from-primary/);
+  assert.ok(r.review.values.some((v) => v.path === "brands.default.theme.light.color.action.primary.@"));
+});
+
+test("a refusal names only the entries that cause it, also with many entries", () => {
+  const source = loadScheme("dense-data");
+  const radius = { path: "primitive.radius.2", value: "3px", why: "A test value.", because: ["shape.values"] };
+  const gap = { path: "semantic.space.gap.section", value: "{space.18}", why: "A test value.", because: ["shape.values"] };
+  const r = join_(source, { tokens: [radius, gap] });
+  const grid = findings(r).find((f) => /18px/.test(f));
+  assert.match(grid, /Entry: token:semantic\.space\.gap\.section\./);
+  assert.doesNotMatch(grid, /radius/);
+  const many = Object.keys(source.tokens.primitive.radius).filter((k) => !k.startsWith("$"));
+  const same = many.map((k) => ({ ...radius, path: `primitive.radius.${k}`, value: source.tokens.primitive.radius[k].$value }));
+  assert.match(findings(join_(source, { tokens: [...same, gap] })).find((f) => /18px/.test(f)), /Entry: token:semantic\.space\.gap\.section\. /);
+});
+
 let work;
 let dir;
 before(() => {

@@ -373,7 +373,7 @@ function printReview(review) {
     printValues(review.values);
   }
   if (review.broken?.length) {
-    console.log(`! The changed answers leave ${review.broken.length} measured rules not holding:`);
+    console.log(`! The overlay leaves ${review.broken.length} measured rules not holding:`);
     for (const b of review.broken) console.log(`  ${b}`);
   }
   for (const group of review.groups) {

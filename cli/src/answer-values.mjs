@@ -61,10 +61,16 @@ export function withAnswerValues(source, scheme, g) {
 
 /** The values two schemes hold differently: [{ path, from, to }]. A token only one of them has is not listed. */
 export function movedValues(before, after) {
-  return ["primitive", "semantic", "component"].flatMap((tier) => {
-    const old = new Map(flatTokens(before.tokens[tier]));
-    return flatTokens(after.tokens[tier])
+  const groups = [
+    ...["primitive", "semantic", "component"].map((tier) => [tier, before.tokens[tier], after.tokens[tier]]),
+    ...Object.entries(after.tokens.brands ?? {}).flatMap(([brand, def]) =>
+      Object.keys(def.theme ?? {}).map((mode) => [`brands.${brand}.theme.${mode}`, before.tokens.brands[brand]?.theme?.[mode], def.theme[mode]]),
+    ),
+  ];
+  return groups.flatMap(([prefix, was, now]) => {
+    const old = new Map(flatTokens(was));
+    return flatTokens(now)
       .filter(([path, t]) => old.has(path) && !same(old.get(path).$value, t.$value))
-      .map(([path, t]) => ({ path: `${tier}.${path}`, from: old.get(path).$value, to: t.$value }));
+      .map(([path, t]) => ({ path: `${prefix}.${path}`, from: old.get(path).$value, to: t.$value }));
   });
 }

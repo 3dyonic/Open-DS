@@ -12,6 +12,7 @@ import { builtText, schemeValidator } from "./build.mjs";
 import { evaluateConnections } from "./decision-graph.mjs";
 import { MODES, applyOverlay, entryKey, overlayProblems, reviewList } from "./overlay.mjs";
 import { checkScheme } from "./scheme-checks.mjs";
+import { generatedValues } from "./type-space-generated.mjs";
 import { assetRoots, grammar, loadScheme, overlaySchema, storedScheme } from "./schemes.mjs";
 import { componentsFor } from "./components.mjs";
 import { generatedFiles, readRecord, refreshGenerated, staleWarnings } from "./generated.mjs";
@@ -107,29 +108,55 @@ const ADVICE = {
 };
 
 // The rules measured between values. The "comes-from" rules are left out: a value set by hand differs from
-// what its record calculates by design.
+// what its record calculates by design. A "pairs-with" rule says two things fit each other, such as a label
+// in its control. A "stays-apart" rule says how far apart two values are; some shipped schemes miss one.
 const MEASURED = new Set(["pairs-with", "stays-apart"]);
 const unmet = (scheme, g) => evaluateConnections(scheme, g).filter((x) => x.holds === false && MEASURED.has(x.kind));
-const ruleKey = (x) => `${x.connection}|${x.tokens.join()}`;
+// The measured numbers are part of the key, so a rule the source misses counts again when it gets worse.
+const ruleKey = (x) => `${x.connection}|${x.tokens.join()}|${x.says}`;
 
 /**
- * The measured rules the overlay stops holding. refused: a value the overlay sets breaks it. broken: a
- * changed answer breaks it, which the build reports and allows.
+ * The measured rules the overlay stops holding, as a function of an overlay. refused: a calculated value
+ * set by hand (a type size, line height, control height or spacing) stops two things fitting. broken: every
+ * other rule the overlay misses, which the build reports and allows.
  */
-function measured(source, overlay, g, scheme) {
+function measuredRules(source, g) {
   const held = new Set(unmet(source, g).map(ruleKey));
-  const now = unmet(scheme, g).filter((x) => !held.has(ruleKey(x)));
-  const answersOnly = new Set(unmet(applyOverlay(source, { ...overlay, tokens: [], picks: [] }, g), g).map(ruleKey));
-  const say = (list) => list.map((x) => `${x.connection}: ${x.says}`);
-  return { refused: say(now.filter((x) => !answersOnly.has(ruleKey(x)))), broken: say(now.filter((x) => answersOnly.has(ruleKey(x)))) };
+  const calculated = new Set(generatedValues(source, g).filter((v) => v.token).map((v) => v.path));
+  return (overlay, scheme) => {
+    const now = unmet(scheme, g).filter((x) => !held.has(ruleKey(x)));
+    const others = (overlay.tokens ?? []).filter((e) => !calculated.has(e.path));
+    let refused = [];
+    if (now.some((x) => x.kind === "pairs-with") && others.length !== (overlay.tokens ?? []).length) {
+      const without = new Set(unmet(applyOverlay(source, { ...overlay, tokens: others }, g), g).map(ruleKey));
+      refused = now.filter((x) => x.kind === "pairs-with" && !without.has(ruleKey(x)));
+    }
+    const say = (list) => list.map((x) => `${x.connection}: ${x.says}`);
+    return { refused: say(refused), broken: say(now.filter((x) => !refused.includes(x))) };
+  };
 }
 
-/** Each finding with the overlay entries that cause it (without them it goes away) and what to do. */
+/**
+ * A smallest group of entries that, left out together, clears a finding (QuickXplain): it halves the
+ * list, so a project with many entries needs few extra checks. clears(group) says whether leaving it out
+ * clears the finding, and clears(base + all of candidates) is true.
+ */
+function causesOf(clears, candidates, base = []) {
+  if (candidates.length === 1) return candidates;
+  const half = Math.ceil(candidates.length / 2);
+  const [a, b] = [candidates.slice(0, half), candidates.slice(half)];
+  if (clears([...base, ...a])) return causesOf(clears, a, base);
+  if (clears([...base, ...b])) return causesOf(clears, b, base);
+  const fromA = causesOf(clears, a, [...base, ...b]);
+  return clears([...base, ...fromA]) ? fromA : [...fromA, ...causesOf(clears, b, [...base, ...fromA])];
+}
+
+/** Each finding with the overlay entries that cause it and what to do about it. */
 function advise(results, overlay, check) {
-  const entries = ["tokens", "picks"].flatMap((kind) => (overlay[kind] ?? []).map((e) => ({ kind, e, key: entryKey[kind](e) })));
+  const entries = ["tokens", "picks"].flatMap((kind) => (overlay[kind] ?? []).map((e) => ({ e, key: entryKey[kind](e) })));
   const cache = new Map();
   const without = (dropped) => {
-    const name = dropped.map((d) => d.key).join();
+    const name = dropped.map((d) => d.key).sort().join();
     if (!cache.has(name)) {
       const gone = new Set(dropped.map((d) => d.e));
       const rest = { ...overlay, tokens: (overlay.tokens ?? []).filter((e) => !gone.has(e)), picks: (overlay.picks ?? []).filter((e) => !gone.has(e)) };
@@ -140,8 +167,8 @@ function advise(results, overlay, check) {
   return results.map(({ rule, findings }) => ({
     rule,
     findings: findings.map((finding) => {
-      let causes = entries.filter((x) => !without([x]).has(finding));
-      if (!causes.length && entries.length && !without(entries).has(finding)) causes = entries;
+      const clears = (group) => !without(group).has(finding);
+      const causes = entries.length && clears(entries) ? causesOf(clears, entries) : [];
       const named = causes.length ? `Entry: ${causes.map((x) => x.key).join(", ")}.` : "";
       return [finding, named, ADVICE[rule] ?? ""].filter(Boolean).join(" ");
     }),
@@ -160,11 +187,12 @@ export function joinProject({ source, overlay, g, stored, raised = [], validate,
   }
   const problems = overlayProblems(source, overlay, g);
   if (problems.length) return { ok: false, problems, results: [] };
+  const measured = measuredRules(source, g);
   const check = (o) => {
     const scheme = applyOverlay(source, o, g);
     // A value the overlay sets itself may differ from what its record generates.
     const set = new Set((o.tokens ?? []).map((e) => e.path));
-    const rules = measured(source, o, g, scheme);
+    const rules = measured(o, scheme);
     const results = [...checkScheme(scheme, { grammar: g, validate, stored, set }), { rule: "measured rules hold", findings: rules.refused }];
     return { scheme, results, broken: rules.broken };
   };
