@@ -109,6 +109,9 @@ const HELP = `open-ds: deploy an Open DS scheme as a full design system.
   open-ds export [<scheme>] [--dir .] --out <folder>
                                        write a package folder: manifest.json, overlay.json, open-ds.lock
                                        and build/scheme.json; from a project, or from a scheme as it ships
+  open-ds kit [--dir .] [--out <folder>]
+                                       build a project's tokens and write its Figma kit, as a
+                                       development plugin and as scripts, to <dir>/figma-kit
   open-ds init <scheme> [--dir .] [--brand <id>] [--docs]
                                        copy tokens, components, AGENTS.md and the agent skill;
                                        --docs also writes the design system's docs pages to docs/
@@ -520,6 +523,15 @@ export async function run(argv) {
       out({ out: resolve(outDir), files: written }, () =>
         console.log(`Wrote the package folder ${outDir}: ${written.join(", ")}. Make a project from it: open-ds create <dir> --from ${outDir}`),
       );
+      return 0;
+    }
+    if (cmd === "kit") {
+      const { writeProjectKit } = await import("./figma-kit.mjs");
+      const kit = writeProjectKit(resolve(flag(args, "--dir", ".")), flag(args, "--out", undefined));
+      out(kit, () => {
+        console.log(`Wrote the Figma kit of ${kit.id} (sha256 ${kit.hash.slice(0, 12)}): ${kit.variables} variables in ${kit.modes.join(", ")}, ${kit.textStyles} text styles.`);
+        console.log(`In Figma: open a new file, then Plugins, Development, Import plugin from manifest: ${join(kit.plugin, "manifest.json")}`);
+      });
       return 0;
     }
     if (cmd === "scheme") {

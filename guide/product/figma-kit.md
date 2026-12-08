@@ -12,11 +12,21 @@ Each scheme has a Figma kit. It is generated from the scheme, like the tokens, S
 - **Variables.** Two collections, Semantic and Component, with one mode per theme (Light and Dark; for Multi-brand, light and dark for each brand). Component variables alias semantic ones, as in `tokens.css`. Every variable carries its CSS name as its web code syntax, for example `var(--button-primary-background)`, and a scope, so it shows only where it fits.
 - **Styles.** A text style per type role, in the scheme's font (Inter when Figma does not have it), and effect styles for elevation.
 - **Foundations.** Every color in every theme, the type roles, and the spacing, size and radius scale, all bound to the variables.
-- **Components.** The ones with component keys: button, input, checkbox and switch, badge, card, table, tabs, menu and tooltip. They read only component variables. The full inventory is listed on the Scheme page.
+- **Components.** The ones with component keys: button, input, checkbox and switch, badge, card, table, tabs, menu and tooltip. They read only component variables. A badge has an icon slot, and a table comes with and without a selected row. The full inventory is listed on the Scheme page.
 - **The cover.** The scheme's name and summary in its own colors, a button from the kit, and its themes and counts.
 - **The Scheme page.** Every question with its answer, why and because, then the voice, when to use what, and the inventory.
 
-## Make or update a kit
+## The kit of your own project
+
+In a project that `open-ds create` made:
+
+```bash
+npx open-ds kit
+```
+
+It builds the project's tokens first, so the kit is never older than your files. It writes `figma-kit/plugin/` (a development plugin) and `figma-kit/scripts/` from the project's `build/`, so the variables, text styles and components show your values. The cover and the file record the scheme's id, the hash of `build/scheme.json` and the hash of `build/tokens.css`. In Figma desktop, open a new file, then Plugins, Development, Import plugin from manifest, and pick `figma-kit/plugin/manifest.json`. Nothing is published.
+
+## Make or update a shipped kit
 
 ```bash
 pnpm --dir tokens build
