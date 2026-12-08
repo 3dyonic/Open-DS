@@ -1135,6 +1135,28 @@ export const CHECKS = {
         : ok(`${n} anatomy images, each exported from a Figma frame, in ${SCHEMES.length} schemes`);
     },
   },
+  "anatomy-plugin-builds": {
+    requires: ["schemes/grammar.json", "scripts/anatomy-figma/build.mjs"],
+    run: async (c) => {
+      // The publish workflow builds the anatomy plugin before it makes the GitHub release. A token a
+      // drawing names that gives no value stops the release, so every drawing builds here first.
+      const { anatomySpec, drawable } = await import(pathToFileURL(c.p("scripts/anatomy-figma/build.mjs")).href);
+      const components = drawable();
+      const failed = new Map();
+      for (const component of components) {
+        for (const id of SCHEMES) {
+          try {
+            anatomySpec(component, id);
+          } catch (e) {
+            failed.set(e.message, [...(failed.get(e.message) ?? []), id]);
+          }
+        }
+      }
+      return failed.size
+        ? bad(`${failed.size}: ${[...failed].slice(0, 6).map(([m, ids]) => `${m} (${ids.join(", ")})`).join("; ")}`)
+        : ok(`${components.length} anatomy drawings build in all ${SCHEMES.length} schemes`);
+    },
+  },
   "anatomy-text-from-samples": {
     requires: ["schemes/grammar.json", "scripts/anatomy-figma/sample-text.mjs"],
     run: async (c) => {
