@@ -35,6 +35,8 @@ No authentication yet; the hosted server will add a key.
 | `plan_create`     | The `npx open-ds create` command and the files it writes.                        |
 | `plan_init`       | The `npx open-ds init` command, the files it writes and the packages to install. |
 | `plan_add`        | The `npx open-ds add` command with the components and packages it brings.        |
+| `plan_change`     | What a new answer or primitive moves, and the contrast it keeps.                 |
+| `plan_scheme_new` | The `npx open-ds scheme new` command that copies a scheme into a project.        |
 
 Nothing writes to the caller's disk: the plan tools return commands for the agent to run.
 

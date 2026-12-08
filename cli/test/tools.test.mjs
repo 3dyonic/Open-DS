@@ -108,7 +108,8 @@ test("planChange: a new answer lists what follows and the decisions it reopens",
   assert.ok(
     p.variants.some((v) => v.component === "button" && v.axis === "size"),
   );
-  assert.match(p.edits[0], /set the answer to content\.q2 to "moderate"/);
+  assert.match(p.edits[0], /Set the answer to content\.q2 to "moderate"/);
+  assert.match(p.edits[0], /overlay\.json/);
   assert.throws(
     () => planChange(dense, g, { question: "content.q2", option: "nope" }),
     /not an option/,

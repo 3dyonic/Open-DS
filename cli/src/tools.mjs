@@ -411,7 +411,7 @@ export function planChange(scheme, g, change) {
       to: { option: opt.id, label: opt.label },
       same: answer?.option === opt.id,
       edits: [
-        `In the ${scheme.id} source (schemes/${scheme.id}/), set the answer to ${change.question} to "${opt.id}" and write a new why.`,
+        `Set the answer to ${change.question} to "${opt.id}" and write a new why. In a project that create made, add it to overlay.json under answers, then run npm run tokens. In your own scheme or the Open DS repository, edit schemes/.`,
         ...f.map(
           (x) =>
             `Review the answer to ${x} (${label(x)}): it follows from this one.`,
@@ -503,7 +503,7 @@ export function planChange(scheme, g, change) {
       from: prim.$value,
       to: change.value,
       edits: [
-        `In schemes/${scheme.id}/scheme.json, set tokens.primitive.${change.token} to ${change.value}, then rebuild the tokens.`,
+        `Set primitive.${change.token} to ${change.value}. In a project that create made, add it to overlay.json under tokens, with a why and a because, then run npm run tokens. In the Open DS repository, set tokens.primitive.${change.token} in schemes/${scheme.id}/scheme.json.`,
         ...pairs
           .filter((p) => !p.pass)
           .map(
