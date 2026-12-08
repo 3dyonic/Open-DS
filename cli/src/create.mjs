@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { tokenSourceFiles } from "./token-source.mjs";
 import { agentsMd, skillSection } from "./agents.mjs";
 import { booklets } from "./brief.mjs";
 import { baseCss, componentsFor, packagesFor, withImports } from "./components.mjs";
@@ -206,40 +207,7 @@ export function createProject(
   // The values are the source's: what the overlay changes is laid over them by tokens/build.mjs,
   // so removing an overlay entry brings the source's value back.
   const t = withGuidance(source, g).tokens;
-  const groups = (tree) =>
-    Object.entries(tree).filter(([k]) => !k.startsWith("$"));
-  // Primitives: color/<hue>, font/<part>, motion/<duration|easing>, and one file for each other group.
-  for (const [group, node] of groups(t.primitive)) {
-    if (group === "color" || group === "font")
-      for (const [part, sub] of groups(node))
-        write(
-          `tokens/src/primitive/${group}/${part}.tokens.json`,
-          json({ [group]: { [part]: sub } }),
-        );
-    else if (group === "duration" || group === "easing")
-      write(
-        `tokens/src/primitive/motion/${group}.tokens.json`,
-        json({ [group]: node }),
-      );
-    else
-      write(
-        `tokens/src/primitive/${group}.tokens.json`,
-        json({ [group]: node }),
-      );
-  }
-  // Themes: one file per brand, with its base, light and dark picks.
-  for (const b of brands)
-    write(
-      `tokens/src/theme/${b}.tokens.json`,
-      json({ [themeName(scheme.id, b)]: { theme: t.brands[b].theme } }),
-    );
-  // Semantics and component keys: one file per group.
-  for (const [group, node] of groups(t.semantic))
-    write(`tokens/src/semantic/${group}.tokens.json`, json({ [group]: node }));
-  for (const [group, node] of groups(t.component))
-    write(`tokens/src/component/${group}.tokens.json`, json({ [group]: node }));
-  if (t.content)
-    write("tokens/src/content.tokens.json", json({ content: t.content }));
+  for (const [rel, data] of Object.entries(tokenSourceFiles(source, g, (b) => themeName(scheme.id, b)))) write(rel, json(data));
   // Every folder says what it holds and its rules, for people and agents.
   for (const [dir, text] of Object.entries(tokenReadmes(scheme)))
     write(`tokens/src/${dir}README.md`, text);

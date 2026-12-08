@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { CARRIED_WHY, ENTRY_KINDS, MODES, emptyOverlay, entryKey, sourceValue } from "./overlay.mjs";
 import { PROJECT_FILES, buildProject, json, packageInfo, readLock, scopeHashes, sha256 } from "./project.mjs";
 import { assetRoots, grammar, loadScheme, questions, schemeIds } from "./schemes.mjs";
+import { looksOlder, planTokenSource, writeTokenSource } from "./token-source.mjs";
 import { flatTokens, tokenAt } from "./tokens.mjs";
 
 /**
@@ -216,7 +217,10 @@ const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
  * fetchRoots(version) gives { roots, dir } of a released package (npmPackageRoots by default); dir is
  * removed after. accept takes the source's changes into a renamed scheme, whose upgrades are opt in.
  * Writes nothing while a conflict is open, while a renamed scheme has not accepted, or when the build fails.
- * Returns { status, from, to, scopes, migrations, conflicts, kept, taken, carried, notCarried, raised, build }.
+ * tokens/src moves to the new source too, except where a person edited it, and a removed token the project
+ * still reads stays. On a current project, fromPackage moves only the token files (status "tokens").
+ * Returns { status, from, to, scopes, migrations, conflicts, kept, taken, carried, notCarried, raised, build,
+ * tokenFiles, edited, inUse, olderTokens }. olderTokens is set when tokens/src looks older than its record.
  */
 export function upgradeProject(
   dir,
@@ -232,8 +236,15 @@ export function upgradeProject(
   const sourceId = older ? (readJson(join(dir, "open-ds.json")).scheme ?? project.id) : before.source.scheme;
   const g = grammar(roots);
   const newSource = loadScheme(sourceId, roots);
-  if (!older && lock?.chain?.[0]?.sha256 === sha256(json(newSource)))
-    return { status: "current", from: before.source.version, to: newSource.version, scopes: [] };
+  const current = !older && lock?.chain?.[0]?.sha256 === sha256(json(newSource));
+  // A current project can still hold token files of an older version (open-ds 0.4.0 did not move them).
+  // --from-package says which version wrote them. Without it, only look at how far they are off.
+  if (current && !fromPackage) {
+    const id = before.id ?? newSource.id;
+    const off = planTokenSource(dir, { oldSource: newSource, newSource, oldGrammar: g, newGrammar: g, id }).edited;
+    const older = looksOlder(dir, { source: newSource, grammar: g, edited: off, id });
+    return { status: "current", from: before.source.version, to: newSource.version, scopes: [], ...(older && { olderTokens: createdWith(dir) ?? "" }) };
+  }
 
   const version = fromPackage ?? (older ? createdWith(dir) : lock?.package?.version);
   if (!version)
@@ -246,6 +257,21 @@ export function upgradeProject(
     oldGrammar = grammar(fetched.roots);
   } finally {
     if (fetched.dir) rmSync(fetched.dir, { recursive: true, force: true });
+  }
+
+  if (current) {
+    // Only the token files move: the overlay was compared when the project moved to this source.
+    const tokens = planTokenSource(dir, { oldSource, newSource, oldGrammar, newGrammar: g, id: before.id ?? newSource.id });
+    writeTokenSource(dir, tokens.writes);
+    return {
+      status: "tokens",
+      from: oldSource.version,
+      to: newSource.version,
+      scopes: [],
+      tokenFiles: Object.keys(tokens.writes),
+      edited: tokens.edited,
+      inUse: tokens.inUse,
+    };
   }
 
   const imported = older ? importOverlay(oldSource, project) : null;
@@ -270,14 +296,38 @@ export function upgradeProject(
   const next = { ...compared.overlay, source: { scheme: newSource.id, version: newSource.version } };
   const raised = [...(lock?.raised ?? []).filter((i) => !(next.reviewed ?? []).includes(i.id)), ...newQuestions(oldGrammar, g, newSource)];
   const unique = [...new Map(raised.map((i) => [i.id, i])).values()];
+  // Read before anything is written, so a token file that is not JSON stops the upgrade whole.
+  const tokens = planTokenSource(dir, { oldSource, newSource, oldGrammar, newGrammar: g, id: next.id ?? newSource.id });
   const previous = older ? null : readFileSync(overlayPath, "utf8");
-  writeFileSync(overlayPath, json(next));
-  const build = buildProject(dir, { roots, raised: unique, newSource: true });
-  if (!build.ok) {
-    // A failed build leaves the project as it was.
+  // The token files go first: the build writes the lockfile, which says the upgrade is done.
+  const undoTokens = writeTokenSource(dir, tokens.writes);
+  const restore = () => {
+    undoTokens();
     if (previous === null) rmSync(overlayPath, { force: true });
     else writeFileSync(overlayPath, previous);
+  };
+  let build;
+  try {
+    writeFileSync(overlayPath, json(next));
+    build = buildProject(dir, { roots, raised: unique, newSource: true });
+  } catch (error) {
+    restore();
+    throw error;
+  }
+  if (!build.ok) {
+    // A failed build leaves the project as it was.
+    restore();
     return { ...report, raised: unique, build, status: "build-failed" };
   }
-  return { ...report, raised: unique, build, status: "upgraded" };
+  const stuck = looksOlder(dir, { source: oldSource, grammar: oldGrammar, edited: tokens.edited, id: next.id ?? newSource.id });
+  return {
+    ...report,
+    raised: unique,
+    build,
+    tokenFiles: Object.keys(tokens.writes),
+    edited: tokens.edited,
+    inUse: tokens.inUse,
+    ...(stuck && { olderTokens: createdWith(dir) ?? "" }),
+    status: "upgraded",
+  };
 }
