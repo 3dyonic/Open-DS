@@ -215,6 +215,19 @@ function pointAtTheme(tree, name, theme, mode) {
   return out;
 }
 
+// A component key that names the fill it sits on takes the text that fill's tone calls for: -on-light or -on-dark.
+function pickByTone(tree, theme, mode) {
+  const out = {};
+  for (const [k, v] of Object.entries(tree)) {
+    if (isObject(v) && "$value" in v) {
+      const on = v.$extensions?.["open-ds"]?.on;
+      const tone = on && tokenAt(theme[mode], on)?.$extensions?.["open-ds"]?.tone;
+      out[k] = tone && typeof v.$value === "string" ? { ...v, $value: v.$value.replace(/-on-(light|dark)\}$/, `-on-${tone}}`) } : v;
+    } else out[k] = isObject(v) ? pickByTone(v, theme, mode) : v;
+  }
+  return out;
+}
+
 // One theme: the primitives, this brand's theme for the mode, the semantics pointed at it, the component keys.
 const themeTokens = (brand, mode) => {
   const { theme: name } = brands.find((b) => b.id === brand);
@@ -228,7 +241,7 @@ const themeTokens = (brand, mode) => {
     primitives,
     picked,
     pointAtTheme(semantics, name, theme, mode),
-    components,
+    pickByTone(components, theme, mode),
   );
 };
 
