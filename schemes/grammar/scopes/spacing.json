@@ -131,7 +131,8 @@
           "creates": [],
           "sets": {
             "space.base": 4
-          }
+          },
+          "why": "Small steps separate things on dense screens without wasting room."
         },
         {
           "id": "coarse",
@@ -139,7 +140,8 @@
           "creates": [],
           "sets": {
             "space.base": 8
-          }
+          },
+          "why": "Big steps give fewer options, so pages keep one rhythm."
         }
       ]
     },

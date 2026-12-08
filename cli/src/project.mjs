@@ -11,7 +11,7 @@ import { movedValues } from "./answer-values.mjs";
 import { nameFiles, OWN, brokenFiles, ownChecks, ownRecord, ownRoots } from "./own-scheme.mjs";
 import { builtText, schemeValidator } from "./build.mjs";
 import { evaluateConnections } from "./decision-graph.mjs";
-import { MODES, applyOverlay, entryKey, overlayProblems, reviewList } from "./overlay.mjs";
+import { MODES, applyOverlay, entryKey, overlayProblems, overlaySchemaProblems, reviewList } from "./overlay.mjs";
 import { checkScheme } from "./scheme-checks.mjs";
 import { generatedValues } from "./type-space-generated.mjs";
 import { assetRoots, grammar, loadScheme, overlaySchema, storedScheme } from "./schemes.mjs";
@@ -186,8 +186,7 @@ function advise(results, overlay, check) {
  */
 export function joinProject({ source, overlay, g, stored, raised = [], validate, validateOverlay, started }) {
   if (!validateOverlay(overlay)) {
-    const problems = (validateOverlay.errors ?? []).map((e) => `${PROJECT_FILES.overlay} ${e.instancePath || "/"} ${e.message}`);
-    return { ok: false, problems, results: [] };
+    return { ok: false, problems: overlaySchemaProblems(validateOverlay.errors), results: [] };
   }
   const problems = overlayProblems(source, overlay, g);
   if (problems.length) return { ok: false, problems, results: [] };
