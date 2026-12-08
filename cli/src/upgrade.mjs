@@ -9,6 +9,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ownRecord } from "./own-scheme.mjs";
 import { CARRIED_WHY, ENTRY_KINDS, MODES, emptyOverlay, entryKey, keptEntries, sourceValue } from "./overlay.mjs";
 import { PROJECT_FILES, buildProject, json, packageInfo, readLock, scopeHashes, sha256 } from "./project.mjs";
 import { assetRoots, grammar, loadScheme, questions, schemeIds } from "./schemes.mjs";
@@ -227,6 +228,8 @@ export function upgradeProject(
   dir,
   { roots = assetRoots(), fetchRoots = npmPackageRoots, decide = () => undefined, accept = false, fromPackage, migrations = MIGRATIONS } = {},
 ) {
+  // A project with its own scheme has no shipped source to move.
+  if (ownRecord(dir)) return { status: "own", scheme: ownRecord(dir).id };
   const overlayPath = join(dir, PROJECT_FILES.overlay);
   const lock = readLock(dir);
   const older = !existsSync(overlayPath);

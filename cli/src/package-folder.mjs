@@ -6,6 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { emptyOverlay } from "./overlay.mjs";
+import { ownRecord } from "./own-scheme.mjs";
 import { joinProject, json, lockFor, overlayValidator, packageInfo, PROJECT_FILES, projectScheme, readLock, sha256 } from "./project.mjs";
 import { schemeValidator } from "./build.mjs";
 import { assetRoots, grammar, loadScheme, storedScheme } from "./schemes.mjs";
@@ -48,6 +49,7 @@ export function writePackageFolder(out, { overlayText, lockText, builtText }) {
  */
 export function exportPackage({ schemeId, dir, out, roots = assetRoots() }) {
   if (!schemeId) {
+    if (ownRecord(dir)) throw new Error(`${dir} has its own scheme in schemes/. Export carries shipped schemes only: share the project folder instead.`);
     if (!projectScheme(dir)) throw new Error(`${dir} is not a project with ${PROJECT_FILES.overlay}. Name a scheme instead: open-ds export <scheme> --out <folder>`);
     const read = (rel) => readFileSync(join(dir, rel), "utf8");
     return writePackageFolder(out, { overlayText: read(PROJECT_FILES.overlay), lockText: read(PROJECT_FILES.lock), builtText: read(PROJECT_FILES.built) });

@@ -73,6 +73,9 @@ const HELP = `open-ds: deploy an Open DS scheme as a full design system.
                                        write build/scheme.json and open-ds.lock, write the docs pages and
                                        agent files again (a file you edited stays), and list what the
                                        changed answers ask you to review; --strict exits 1 while any item is open
+  open-ds scheme new <id> --from <scheme> [--overlay <file>] [--dir .]
+                                       in a project: write your own scheme and grammar into schemes/, from a
+                                       shipped scheme; build and edit them there
   open-ds upgrade [--dir .] [--keep <id>|all] [--take <id>|all] [--accept] [--from-package <version>]
                                        in a project: move the source to the installed version; compare the
                                        old source, the new source and overlay.json; ask on a conflict; run
@@ -404,6 +407,7 @@ function printTokens(r) {
 }
 
 export function printUpgrade(r) {
+  if (r.status === "own") return console.log(`This project has its own scheme (${r.scheme}) in schemes/. There is no shipped source to move.`);
   if (r.status === "current") {
     console.log(`The source is current (${r.to}). Nothing to upgrade.`);
     if (r.olderTokens !== undefined) console.log(olderTokens(r.olderTokens));
@@ -492,8 +496,9 @@ export async function run(argv) {
       const blocked = args.includes("--strict") && r.ok && r.review.open > 0;
       out({ ok: r.ok && !blocked, problems: r.problems, results: r.results, review: r.review, written: r.written, warnings: r.warnings, stale: r.stale ?? [] }, () => {
         for (const f of findings.slice(0, 20)) console.log(`✗ ${f}`);
-        if (!r.ok) return console.log(`${findings.length} problems; nothing written. Fix ${PROJECT_FILES.overlay}, then run: open-ds build`);
+        if (!r.ok) return console.log(`${findings.length} problems; nothing written. Fix ${r.review?.added ? "the files named above" : PROJECT_FILES.overlay}, then run: open-ds build`);
         console.log(`Built ${PROJECT_FILES.built} (${r.scheme.id}) and ${PROJECT_FILES.lock}.`);
+        if (r.review.added?.length) console.log(`Added by this scheme:\n${r.review.added.map((a) => `  ${a}`).join("\n")}`);
         const pages = r.written.filter((f) => !f.startsWith("build/") && f !== PROJECT_FILES.lock);
         if (pages.length) console.log(`Wrote ${pages.length} docs and agent files again from the scheme.`);
         for (const w of r.warnings) console.log(`! ${w}`);
@@ -517,6 +522,24 @@ export async function run(argv) {
       );
       return 0;
     }
+    if (cmd === "scheme") {
+      const [verb, id] = args;
+      const from = flag(args, "--from", undefined);
+      if (verb !== "new" || !id || id.startsWith("--") || !from)
+        throw new Error("Usage: open-ds scheme new <id> --from <scheme> [--overlay <file>] [--dir .]");
+      const { newScheme } = await import("./own-scheme.mjs");
+      const dir = resolve(flag(args, "--dir", "."));
+      const made = newScheme(dir, id, { from, overlayPath: flag(args, "--overlay", undefined) });
+      const built = buildProject(dir);
+      const findings = [...built.problems, ...built.results.flatMap((x) => x.findings)];
+      out({ ...made, ok: built.ok, findings }, () => {
+        console.log(`Wrote your scheme ${id} (from ${from}) into schemes/. schemes/README.md says where to edit.`);
+        if (made.kept.length) console.log(`These values set by hand stay in overlay.json: ${made.kept.join(", ")}.`);
+        for (const f of findings.slice(0, 20)) console.log(`✗ ${f}`);
+        console.log(built.ok ? "It builds. Run: npm run tokens" : "It does not build yet. Fix the problems above, then run: open-ds build");
+      });
+      return built.ok ? 0 : 1;
+    }
     if (cmd === "upgrade") {
       const { upgradeProject } = await import("./upgrade.mjs");
       const choices = (name) => args.flatMap((a, i) => (a === name && args[i + 1] ? [args[i + 1]] : []));
@@ -530,7 +553,7 @@ export async function run(argv) {
         fromPackage: flag(args, "--from-package", undefined),
       });
       out(r, () => printUpgrade(r));
-      return ["upgraded", "current", "tokens"].includes(r.status) ? 0 : 1;
+      return ["upgraded", "current", "tokens", "own"].includes(r.status) ? 0 : 1;
     }
     if (cmd === "build") {
       const dir = resolve(flag(args, "--out", "build/schemes"));
