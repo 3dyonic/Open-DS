@@ -86,7 +86,7 @@ The scheme checks move from `harness/checks.mjs` into `cli/src`. The harness and
 
 ### 5. A changed answer opens a review
 
-A changed answer moves no value by itself. The build runs `planChange` for each changed answer and lists every rule, variant and token that cites it. Each item stays open until the user does one of two things:
+Amended: four answers now move values (`typography.values`, `typography.count`, `accessibility.values` and `spacing.definition`). The numbers are in the grammar, on each option. No other answer moves a value by itself. The build runs `planChange` for each changed answer, shows each moved value and lists every rule, variant and token that cites it. Each item stays open until the user does one of two things:
 - edits it in the overlay;
 - confirms it, which adds it to `reviewed`.
 

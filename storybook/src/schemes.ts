@@ -23,7 +23,7 @@ const under = (folder: string) =>
 
 const grammarJson = joinGrammar({ "grammar.json": SOURCES["grammar.json"], ...Object.fromEntries(Object.entries(under("grammar")).map(([p, d]) => [`grammar/${p}`, d])) });
 export const grammar = grammarJson;
-const full = (id: string) => withTypeAndSpace(withGenerated(withDefaults(joinScheme(under(id), grammarJson), grammarJson)));
+const full = (id: string) => withTypeAndSpace(withGenerated(withDefaults(joinScheme(under(id), grammarJson), grammarJson)), grammarJson);
 
 export const SCHEMES = {
   "dense-data": full("dense-data"),

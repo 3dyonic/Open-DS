@@ -1683,6 +1683,37 @@
               "description": "What the middle steps do, after 'Middle steps:'. Left out when the option draws no middle band, such as linear."
             }
           }
+        },
+        "sets": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The numbers this option sets. A project that changes its answer to this option takes them; a scheme that answers it keeps its own records.",
+          "properties": {
+            "type.base": {
+              "type": "number",
+              "description": "The body text size in px, the base of the type scale."
+            },
+            "type.ratio": {
+              "type": "number",
+              "description": "The ratio between two steps of the type scale."
+            },
+            "type.steps": {
+              "type": "object",
+              "description": "Each text role's step on the type scale, from the base.",
+              "additionalProperties": {
+                "type": "integer",
+                "description": "The role's step: 0 is the base size."
+              }
+            },
+            "size.default": {
+              "type": "number",
+              "description": "The default control height in px."
+            },
+            "space.base": {
+              "type": "number",
+              "description": "The space base in px: each gap and inset is a multiple of it."
+            }
+          }
         }
       }
     },

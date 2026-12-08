@@ -10,6 +10,9 @@ import {
   spaceTokens,
   spaceValues,
 } from "../src/spacing-use-cases.mjs";
+import { grammar } from "../src/schemes.mjs";
+
+const g = grammar();
 
 const vocabulary = {
   level: { options: [{ id: "component" }, { id: "layout" }] },
@@ -35,9 +38,9 @@ const space = {
 };
 
 test("the definition answer sets the base: 4px for fine steps, 8px for coarse ones", () => {
-  assert.equal(baseOf("fine"), 4);
-  assert.equal(baseOf("coarse"), 8);
-  assert.equal(baseOf("loose"), undefined);
+  assert.equal(baseOf(g, "fine"), 4);
+  assert.equal(baseOf(g, "coarse"), 8);
+  assert.equal(baseOf(g, "loose"), undefined);
 });
 
 test("a space value is base × multiple; a half multiple stays on the grid", () => {
@@ -53,13 +56,13 @@ test("a space value is base × multiple; a half multiple stays on the grid", () 
 });
 
 test("a definition with no base, a word outside the grammar or a third of a step is a problem", () => {
-  assert.deepEqual(spaceProblems(space, { vocabulary, definition: "coarse" }), []);
-  assert.deepEqual(spaceProblems(space, { vocabulary, definition: "loose" }), ["the spacing definition loose has no base"]);
+  assert.deepEqual(spaceProblems(space, { vocabulary, definition: "coarse", grammar: g }), []);
+  assert.deepEqual(spaceProblems(space, { vocabulary, definition: "loose", grammar: g }), ["the spacing definition loose has no base"]);
   const bad = structuredClone(space);
   bad["use-cases"]["gap.tight"].multiple = 1.25;
   bad["use-cases"]["gap.group"].level = "page";
   delete bad["use-cases"]["inset.container"];
-  const problems = spaceProblems(bad, { vocabulary, definition: "coarse" });
+  const problems = spaceProblems(bad, { vocabulary, definition: "coarse", grammar: g });
   assert.ok(
     problems.some((p) => p.startsWith("space.gap.tight: the multiple 1.25")),
   );

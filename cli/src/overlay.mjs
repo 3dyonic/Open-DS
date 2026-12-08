@@ -2,7 +2,9 @@
 // answers, then changed picks, usage rules and tokens, each with a why and a because. This module joins a
 // source and an overlay, and lists what a changed answer asks the user to review. It reads no files.
 
-import { flatTokens, tokenAt } from "./tokens.mjs";
+import { movedValues, withAnswerValues } from "./answer-values.mjs";
+import { flatTokens, themeTokens, tokenAt } from "./tokens.mjs";
+import { addOption } from "./type-space-generated.mjs";
 import { planChange } from "./tools.mjs";
 import { questions } from "./schemes.mjs";
 
@@ -79,16 +81,61 @@ export function overlayProblems(source, overlay, g) {
   for (const p of overlay.picks ?? []) {
     if (!source.tokens.brands[p.brand])
       problems.push(`picks: ${source.id} has no brand "${p.brand}". Brands: ${Object.keys(source.tokens.brands).join(", ")}.`);
-    else if (!sourceValue(source, "picks", p)) problems.push(`picks: ${p.brand}/${p.mode} has no theme token ${p.token}.`);
+    else if (!sourceValue(source, "picks", p))
+      problems.push(
+        `picks: ${p.brand}/${p.mode} has no theme token ${p.token}. Name one the scheme has: open-ds show ${source.id} lists them. An overlay cannot add a token.`,
+      );
   }
-  for (const t of overlay.tokens ?? [])
-    if (!sourceValue(source, "tokens", t)) problems.push(`tokens: ${source.id} has no token ${t.path}.`);
+  for (const t of overlay.tokens ?? []) {
+    const token = tokenAt(source.tokens, t.path);
+    if (!token)
+      problems.push(`tokens: ${source.id} has no token ${t.path}. Change one the scheme has, or remove the entry. An overlay cannot add a token. For another type size, spacing or control height, set the semantic token that uses it.`);
+    else {
+      const shape = shapeProblem(token, t.value, source);
+      if (shape) problems.push(`${entryKey.tokens(t)}: ${shape}`);
+    }
+  }
   const answered = new Set([...source.answers.map((a) => a.question), ...(overlay.answers ?? []).map((a) => a.question)]);
   for (const kind of ENTRY_KINDS)
     for (const e of overlay[kind] ?? [])
       for (const b of e.because ?? [])
         if (!answered.has(b)) problems.push(`${entryKey[kind](e)} cites ${b}, which this scheme does not answer.`);
   return problems;
+}
+
+const isNumber = (v) => typeof v === "number";
+const isReference = (v) => typeof v === "string" && /^\{[^}]+\}$/.test(v);
+const isLength = (v) => v === 0 || /^(0|-?(\d+|\d*\.\d+)(px|rem|em))$/.test(v);
+const isColor = (v) => /^(#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|transparent|(rgba?|hsla?|oklch|oklab|lab|lch)\([^()]*\))$/i.test(v);
+// A curve's two x values are times, so they stay between 0 and 1.
+const isEasing = (v) => Array.isArray(v) && v.length === 4 && v.every(isNumber) && [v[0], v[2]].every((x) => x >= 0 && x <= 1);
+
+function isShadow(v, exists) {
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return false;
+  const length = (x) => (isReference(x) ? exists(x) : isLength(x));
+  return (
+    ["offsetX", "offsetY", "blur"].every((k) => length(v[k])) &&
+    (v.spread === undefined || length(v.spread)) &&
+    !String(v.blur).startsWith("-") &&
+    (isReference(v.color) ? exists(v.color) : isColor(v.color))
+  );
+}
+
+/** Why a value does not fit a token's type, with the shape to write, or null. */
+function shapeProblem(token, value, source) {
+  const exists = (reference) => Boolean(tokenAt(themeTokens(source, Object.keys(source.tokens.brands)[0], "light"), reference.slice(1, -1)));
+  // A whole-value link is checked with the rest of the scheme; only links inside a shadow are checked here.
+  if (isReference(value)) return null;
+  const example = JSON.stringify(token.$value);
+  if (token.$type === "cubicBezier")
+    return isEasing(value) ? null : `an easing is four numbers, the first and third from 0 to 1, like ${example}, or a {token.path}.`;
+  if (token.$type === "shadow") {
+    const layers = Array.isArray(value) ? value : [value];
+    return layers.length && layers.every((v) => isShadow(v, exists))
+      ? null
+      : `a shadow has offsetX, offsetY and blur as lengths with a unit, and a color, like ${example}, or is a {token.path}.`;
+  }
+  return value !== null && typeof value === "object" ? `write a single text or number, like ${example}, or a {token.path}.` : null;
 }
 
 const setToken = (node, entry) => {
@@ -104,8 +151,8 @@ const setToken = (node, entry) => {
  * the last entry for a key wins. With an empty overlay, the result equals the source. An overlay with its
  * own id makes a new scheme that keeps the source as a link (ADR-002 section 9).
  */
-export function applyOverlay(source, overlay) {
-  const scheme = structuredClone(source);
+export function applyOverlay(source, overlay, g) {
+  let scheme = structuredClone(source);
   if (overlay.id) scheme.id = overlay.id;
   if (overlay.name) scheme.name = overlay.name;
   if (overlay.id && overlay.version) scheme.version = overlay.version;
@@ -115,13 +162,19 @@ export function applyOverlay(source, overlay) {
     if (at) Object.assign(at, next);
     else scheme.answers.push(next);
   }
+  // The values a changed answer moves come first, so an entry that sets one of them wins.
+  if (g) scheme = withAnswerValues(source, scheme, g);
   for (const u of overlay.usage ?? []) {
     const at = scheme.usage.find((x) => x.situation === u.situation);
     if (at) Object.assign(at, u);
     else scheme.usage.push({ ...u });
   }
   for (const p of overlay.picks ?? []) setToken(tokenAt(scheme.tokens.brands[p.brand].theme[p.mode], pickPath(p.token)), p);
-  for (const t of overlay.tokens ?? []) setToken(tokenAt(scheme.tokens, t.path), t);
+  for (const t of overlay.tokens ?? []) {
+    setToken(tokenAt(scheme.tokens, t.path), t);
+    // A gap, size or line the entry names may need an option the scheme does not have yet.
+    if (t.path.startsWith("semantic.")) addOption(scheme.tokens, t.value);
+  }
   return scheme;
 }
 
@@ -144,12 +197,15 @@ function citing(source, moved) {
  * tokens. Each item stays open until the overlay edits it or lists it in reviewed. raised holds items a
  * tool put on the list, such as a new grammar question after an upgrade. Entries an upgrade carried over
  * stay open until the user confirms them. Grouped by answer.
- * Returns { groups: [{ answer, from, to, items: [{ id, kind, what, open }] }], open, total }.
+ * values are what the whole overlay changes, each once, with the value the project gets. None is open.
+ * Returns { values: [{ path, from, to }], groups: [{ answer, from, to, items: [{ id, kind, what, open }] }], open, total }.
  */
 export function reviewList(source, overlay, g, raised = []) {
   const reviewed = new Set(overlay.reviewed ?? []);
   const edited = new Set(ENTRY_KINDS.flatMap((kind) => (overlay[kind] ?? []).map((e) => entryKey[kind](e))));
   const isOpen = (id) => !reviewed.has(id) && !edited.has(id);
+  const values = movedValues(source, applyOverlay(source, overlay, g));
+  const shifted = new Set(values.map((v) => `token:${v.path}`));
   const groups = [];
   for (const a of overlay.answers ?? []) {
     const plan = planChange(source, g, { question: a.question, option: a.option });
@@ -163,7 +219,7 @@ export function reviewList(source, overlay, g, raised = []) {
         kind: "variant",
         what: `${v.component} ${v.axis}=${v.variant}`,
       })),
-      ...citing(source, moved),
+      ...citing(source, moved).filter((i) => !shifted.has(i.id)),
     ];
     groups.push({
       answer: a.question,
@@ -180,5 +236,5 @@ export function reviewList(source, overlay, g, raised = []) {
   if (carried.length) groups.push({ answer: "carried over", items: carried.map((i) => ({ ...i, open: !reviewed.has(i.id) })) });
   if (raised.length) groups.push({ answer: "raised by a tool", items: raised.map((i) => ({ ...i, open: isOpen(i.id) })) });
   const all = groups.flatMap((x) => x.items);
-  return { groups, open: all.filter((i) => i.open).length, total: all.length };
+  return { values, groups, open: all.filter((i) => i.open).length, total: all.length };
 }

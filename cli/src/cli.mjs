@@ -14,7 +14,7 @@ import { build } from "./build.mjs";
 import { traceScheme, traceText, traceToken, untraced, weakReasons } from "./trace.mjs";
 import { baseCss, componentsFor, packagesFor, withImports } from "./components.mjs";
 import { createFromFolder, createProject } from "./create.mjs";
-import { buildProject, isOverlayProject, PROJECT_FILES, projectScheme } from "./project.mjs";
+import { buildProject, isOverlayProject, PROJECT_FILES, projectScheme, projectValues } from "./project.mjs";
 import { compositeComponents, compositePackages, docSiteFiles } from "./doc-site.mjs";
 import { docsLlms, docsPages } from "./docs.mjs";
 import {
@@ -362,7 +362,20 @@ function schemeOf(id, dir = process.cwd()) {
 }
 
 /** The open review items, grouped by answer. */
+const shown = (v) => (typeof v === "object" ? JSON.stringify(v) : v);
+const printValues = (values) => {
+  for (const v of values) console.log(`  ${v.path}  ${shown(v.from)} → ${shown(v.to)}`);
+};
+
 function printReview(review) {
+  if (review.values.length) {
+    console.log(`The overlay changes ${review.values.length} values:`);
+    printValues(review.values);
+  }
+  if (review.broken?.length) {
+    console.log(`! The overlay leaves ${review.broken.length} measured rules not holding:`);
+    for (const b of review.broken) console.log(`  ${b}`);
+  }
   for (const group of review.groups) {
     const open = group.items.filter((i) => i.open);
     if (!open.length) continue;
@@ -948,12 +961,18 @@ export async function run(argv) {
             "change needs <question-id> <option>, or --token <path> <value>.",
           );
         const plan = tools.planChange(s, g, change);
+        // In a project the values come from the source and the overlay, not from the built scheme.
+        if (id === "." && plan.kind === "answer") plan.values = projectValues(process.cwd(), change);
         out(plan, () => {
           console.log(
             plan.kind === "answer"
               ? `${plan.text} ${plan.from?.label} → ${plan.to.label}`
               : `${plan.token}: ${plan.from} → ${plan.to}`,
           );
+          if (plan.values?.length) {
+            console.log(`In a project, this answer moves ${plan.values.length} values:`);
+            printValues(plan.values);
+          }
           for (const e of plan.edits) console.log(`  - ${e}`);
           if (plan.kind === "token")
             console.log(

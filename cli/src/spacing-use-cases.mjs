@@ -11,8 +11,7 @@
 // default control height, the step between heights, and the step of compact and large. A row is one
 // default control tall in every scheme. No file access, so every reader shares it.
 
-/** The base in px for each spacing.definition option. */
-export const BASE_BY_DEFINITION = { fine: 4, coarse: 8 };
+import { CAP_PX, UNIT_PX } from "./spacing-map.mjs";
 
 /** The space tokens a spacing record covers, by their path under space. */
 export const SPACE_TOKENS = [
@@ -28,12 +27,18 @@ export const SPACE_TOKENS = [
 /** The tokens a control scale covers, by their path under size. */
 export const CONTROL_TOKENS = ["control.compact", "control.default", "control.large", "row"];
 
-/** The base in px that a spacing.definition answer sets, or undefined for an option with none. */
-export const baseOf = (definition) => BASE_BY_DEFINITION[definition];
+/** The base in px that a spacing.definition option sets in the grammar, or undefined for an option with none. */
+export const baseOf = (grammar, definition) =>
+  grammar.scopes.flatMap((s) => s.questions).find((q) => q.id === "spacing.definition")?.options.find((o) => o.id === definition)?.sets?.[
+    "space.base"
+  ];
 
-/** Each space token's px value: base × multiple. */
+/** A space on the 4px grid, at most 64px: another base can give a half step or a gap past the largest one. */
+export const onGrid = (px) => Math.min(CAP_PX, Math.max(UNIT_PX, Math.round(px / UNIT_PX) * UNIT_PX));
+
+/** Each space token's px value: base × multiple, on the grid. */
 export function spaceValues(spec, base) {
-  return Object.fromEntries(Object.entries(spec["use-cases"]).map(([path, useCase]) => [path, base * useCase.multiple]));
+  return Object.fromEntries(Object.entries(spec["use-cases"]).map(([path, useCase]) => [path, onGrid(base * useCase.multiple)]));
 }
 
 /**
@@ -41,9 +46,9 @@ export function spaceValues(spec, base) {
  * use_cases: the words each axis may use. `definition` is the scheme's spacing.definition option.
  * An empty list means the record is whole.
  */
-export function spaceProblems(spec, { vocabulary, definition }) {
+export function spaceProblems(spec, { vocabulary, definition, grammar }) {
   const problems = [];
-  if (baseOf(definition) === undefined) problems.push(`the spacing definition ${definition} has no base`);
+  if (baseOf(grammar, definition) === undefined) problems.push(`the spacing definition ${definition} has no base`);
   const useCases = spec["use-cases"] ?? {};
   for (const path of SPACE_TOKENS) if (!(path in useCases)) problems.push(`space.${path} has no use case`);
   for (const [path, useCase] of Object.entries(useCases)) {
@@ -89,7 +94,11 @@ function spaceWhy(spec, path, base) {
   const u = spec["use-cases"][path];
   const useCase = [u.level, u.relation, u.reach].filter(Boolean).join(" ");
   const [group, name] = path.split(".");
-  return `The ${name} ${group} is ${base * u.multiple}px = ${plain(u.multiple)} × the ${base}px base, for its ${useCase} use case ${answersOf(spec.follows)}.`;
+  const exact = base * u.multiple;
+  const px = onGrid(exact);
+  const how = `${plain(u.multiple)} × the ${base}px base`;
+  const sum = px === exact ? how : `${how} = ${plain(exact)}px, ${exact > CAP_PX ? `held at the ${CAP_PX}px limit` : `rounded to the ${UNIT_PX}px grid`}`;
+  return `The ${name} ${group} is ${px}px = ${sum}, for its ${useCase} use case ${answersOf(spec.follows)}.`;
 }
 
 /** The reason of a generated control height or row. */

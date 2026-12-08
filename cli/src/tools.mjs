@@ -7,6 +7,7 @@
 //   findToken  build: the token or component key for an intent, with its guidance
 //   fitScheme  choose: the schemes ranked against a product description, with the reasons
 
+import { movedValues, withAnswerValues } from "./answer-values.mjs";
 import { spacingGuide } from "./spacing-map.mjs";
 import { tokenIndex, aliasChain } from "./lands.mjs";
 import { followers } from "./component.mjs";
@@ -392,8 +393,14 @@ export function planChange(scheme, g, change) {
     const scope = g.scopes.find((s) =>
       s.questions.some((x) => x.id === change.question),
     );
+    const next = {
+      ...scheme,
+      answers: [...scheme.answers.filter((a) => a.question !== change.question), { question: change.question, option: opt.id, why: "" }],
+    };
+    const values = answer?.option === opt.id ? [] : movedValues(scheme, withAnswerValues(scheme, next, g));
     return {
       kind: "answer",
+      values,
       question: change.question,
       text: q.text,
       from: answer && {

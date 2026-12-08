@@ -143,7 +143,10 @@
             "compact-control",
             "large-control",
             "hit-area"
-          ]
+          ],
+          "sets": {
+            "size.default": 32
+          }
         },
         {
           "id": "touch",
@@ -153,7 +156,10 @@
             "compact-control",
             "large-control",
             "hit-area"
-          ]
+          ],
+          "sets": {
+            "size.default": 44
+          }
         },
         {
           "id": "large",
@@ -163,7 +169,10 @@
             "compact-control",
             "large-control",
             "hit-area"
-          ]
+          ],
+          "sets": {
+            "size.default": 52
+          }
         }
       ]
     },

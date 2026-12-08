@@ -155,7 +155,7 @@ export function saveScheme(scheme, roots = assetRoots()) {
   // The folder keeps only what the scheme decides: its own component values, and the key colors
   // and spacing rhythm, not the scales and steps they generate, and the type and spacing
   // records, not the values they generate. loadScheme fills the rest.
-  const stored = withoutTypeAndSpace(withoutGenerated(withoutDefaults(scheme, g)));
+  const stored = withoutTypeAndSpace(withoutGenerated(withoutDefaults(scheme, g)), g);
   const files = splitScheme(stored, g);
   const dir = join(roots.schemes, scheme.id);
   // The folder replaces the single file, and a part that left the scheme leaves no file behind.
@@ -186,7 +186,8 @@ export function storedScheme(id, roots = assetRoots()) {
 export function loadScheme(id, roots = assetRoots(), { graded } = {}) {
   // The source stores only what the scheme decides; every other component key takes the grammar's default,
   // and the scales and the spacing map come from their recorded rules.
-  return withTypeAndSpace(withGenerated(withDefaults(storedScheme(id, roots), grammar(roots)), { graded }));
+  const g = grammar(roots);
+  return withTypeAndSpace(withGenerated(withDefaults(storedScheme(id, roots), g), { graded }), g);
 }
 
 /** Every grammar question by id, with its group. */

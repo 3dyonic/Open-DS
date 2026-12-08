@@ -12,6 +12,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const at = (tree, path) => path.split(".").reduce((node, k) => node?.[k], tree);
 const isMeta = (k) => k.startsWith("$");
 const rem = (px) => `${px / 16}rem`;
+const OPTION_LINK = /^\{(space|size|font\.size|font\.line-box)\.(\d+)\}$/;
 
 const GROUP_DESCRIPTIONS = {
   "line-height": "Line height options: ratios of the text size. The type scale generates them.",
@@ -35,9 +36,9 @@ export function recordsOf(scheme) {
  * Every value the records generate: [{ path, token }], path from the scheme's tokens root. The font
  * option groups come whole, as { path, group }.
  */
-export function generatedValues(scheme) {
+export function generatedValues(scheme, grammar) {
   const { type, space, size } = recordsOf(scheme);
-  const base = baseOf((scheme.answers ?? []).find((a) => a.question === "spacing.definition")?.option);
+  const base = baseOf(grammar, (scheme.answers ?? []).find((a) => a.question === "spacing.definition")?.option);
   const out = [];
   if (type) {
     const { roles, primitives } = typeTokens(type);
@@ -80,6 +81,16 @@ function replaceContents(target, source) {
 /** The px a link names: {space.12} is 12. */
 const pxOf = (token) => Number(/\.(\d+)\}$/.exec(token.$value)?.[1]);
 
+/** Add the primitive option a link names, when the scheme lacks it: {space.20}, {font.size.17}. */
+export function addOption(tokens, link) {
+  const [, group, px] = OPTION_LINK.exec(link) ?? [];
+  if (!group) return;
+  const keys = group.split(".");
+  const parent = keys.slice(0, -1).reduce((node, k) => (node[k] ??= {}), tokens.primitive);
+  const name = keys.at(-1);
+  if (!parent[name]?.[px]) parent[name] = withOptions(parent[name], [Number(px)]);
+}
+
 /**
  * The token with its generated value: a stored value wins, and a stored $description and reason stay.
  * The record generates values; people write reasons, so a written reason is never replaced by the template.
@@ -95,8 +106,8 @@ const filled = (stored, generated) =>
       };
 
 /** The scheme with every value its records generate. A value the file stores stays as stored. Does not change its input. */
-export function withTypeAndSpace(scheme) {
-  const values = generatedValues(scheme);
+export function withTypeAndSpace(scheme, grammar) {
+  const values = generatedValues(scheme, grammar);
   if (!values.length) return scheme;
   const tokens = structuredClone(scheme.tokens);
   const { primitive } = tokens;
@@ -126,8 +137,8 @@ export function withTypeAndSpace(scheme) {
 }
 
 /** The scheme as it is stored: each value that equals its generated value is left out. */
-export function withoutTypeAndSpace(scheme) {
-  const values = generatedValues(scheme);
+export function withoutTypeAndSpace(scheme, grammar) {
+  const values = generatedValues(scheme, grammar);
   if (!values.length) return scheme;
   const tokens = structuredClone(scheme.tokens);
   for (const { path, token, group } of values) {
@@ -156,12 +167,13 @@ export function withoutTypeAndSpace(scheme) {
 /**
  * What breaks the rule that type and spacing come from their records, one line each: a value the file
  * stores next to its record (`stored` is the scheme as its file holds it), or a loaded value that
- * differs from the one its record generates.
+ * differs from the one its record generates. set holds the token paths a project's overlay sets itself:
+ * those may differ.
  */
-export function generatedProblems(scheme, stored) {
+export function generatedProblems(scheme, stored, grammar, set = new Set()) {
   const problems = [];
   const id = scheme.id;
-  for (const { path, token, group } of generatedValues(scheme)) {
+  for (const { path, token, group } of generatedValues(scheme, grammar)) {
     const name = path.replace(/^(semantic|primitive)\./, "");
     const kept = stored && at(stored.tokens, path);
     if (group) {
@@ -172,7 +184,7 @@ export function generatedProblems(scheme, stored) {
     if (kept && "$value" in kept)
       problems.push(`${id}: ${name} is set by hand next to its record; remove its value, the loader generates it`);
     const loaded = at(scheme.tokens, path);
-    if (loaded?.$value !== token.$value)
+    if (loaded?.$value !== token.$value && !set.has(path))
       problems.push(`${id}: ${name} is ${loaded?.$value ?? "missing"}, and its record gives ${token.$value}`);
   }
   return problems;

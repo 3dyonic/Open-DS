@@ -113,9 +113,9 @@ test("a change in every scope that accepts one reaches the files the app reads",
     assert.notEqual(r.css, plain.css, `${scope.id}: ${JSON.stringify(entry)} did not reach tokens.css`);
     reached.push(scope.id);
   }
-  // Spacing values are calculated and refused (OD-367), voice has no path the overlay takes, and theming
-  // owns no token. A scope that drops out of this list is no longer tried.
-  assert.deepEqual(none.sort(), ["spacing", "theming", "voice"], `reached: ${reached.join(", ")}`);
+  // Voice has no path the overlay takes, and theming owns no token. A scope that drops out of this list is
+  // no longer tried. Spacing left the list when an overlay could set a calculated value (OD-367).
+  assert.deepEqual(none.sort(), ["theming", "voice"], `reached: ${reached.join(", ")}`);
 });
 
 test("the overlay wins over a hand edit to the same value, and the token build says so", () => {
