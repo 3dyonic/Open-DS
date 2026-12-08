@@ -51,7 +51,7 @@
     },
     "answers": {
       "type": "array",
-      "description": "Changed answers. A changed answer moves no value: it opens a review of what cites it.",
+      "description": "Changed answers. An answer whose grammar option sets numbers moves those values. Each changed answer opens a review of what cites it.",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -189,8 +189,8 @@
             "examples": ["component.button.primary.background.@"]
           },
           "value": {
-            "type": ["string", "number"],
-            "description": "The new value: a token reference for a semantic or component token, a raw value for a primitive."
+            "type": ["string", "number", "object", "array"],
+            "description": "The new value: a token reference for a semantic or component token, a raw value for a primitive. An easing is four numbers, and a shadow is an object or a list of objects."
           },
           "because": {
             "type": "array",

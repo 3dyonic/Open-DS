@@ -7,8 +7,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import Ajv2020 from "ajv/dist/2020.js";
+import { movedValues } from "./answer-values.mjs";
 import { builtText, schemeValidator } from "./build.mjs";
-import { MODES, applyOverlay, overlayProblems, reviewList } from "./overlay.mjs";
+import { evaluateConnections } from "./decision-graph.mjs";
+import { MODES, applyOverlay, entryKey, overlayProblems, reviewList } from "./overlay.mjs";
 import { checkScheme } from "./scheme-checks.mjs";
 import { assetRoots, grammar, loadScheme, overlaySchema, storedScheme } from "./schemes.mjs";
 import { componentsFor } from "./components.mjs";
@@ -93,6 +95,59 @@ export function lockFor({ source, g, overlay, overlayText, builtHash, raised = [
   };
 }
 
+// What to do about each rule a project's scheme can fail.
+const ADVICE = {
+  "matches the scheme schema": "Give the value the token's own shape.",
+  "tokens resolve": "Point the value at a token the scheme has.",
+  "semantics are links": "A semantic token takes a {token.path}, not a raw value. Point it at a primitive, or change the primitive.",
+  "picks cite answers": "Add a because that names an answer the scheme gives.",
+  "spacing on the grid": "Use a step on the 4px grid.",
+  "measured rules hold": "Set a value that keeps the rule, or also set the other value it names.",
+  "contrast pairs pass": "Pick a color with more contrast for one side of the pair, or remove the entry that changed it.",
+};
+
+// The rules measured between values. The "comes-from" rules are left out: a value set by hand differs from
+// what its record calculates by design.
+const MEASURED = new Set(["pairs-with", "stays-apart"]);
+const unmet = (scheme, g) => evaluateConnections(scheme, g).filter((x) => x.holds === false && MEASURED.has(x.kind));
+const ruleKey = (x) => `${x.connection}|${x.tokens.join()}`;
+
+/**
+ * The measured rules the overlay stops holding. refused: a value the overlay sets breaks it. broken: a
+ * changed answer breaks it, which the build reports and allows.
+ */
+function measured(source, overlay, g, scheme) {
+  const held = new Set(unmet(source, g).map(ruleKey));
+  const now = unmet(scheme, g).filter((x) => !held.has(ruleKey(x)));
+  const answersOnly = new Set(unmet(applyOverlay(source, { ...overlay, tokens: [], picks: [] }, g), g).map(ruleKey));
+  const say = (list) => list.map((x) => `${x.connection}: ${x.says}`);
+  return { refused: say(now.filter((x) => !answersOnly.has(ruleKey(x)))), broken: say(now.filter((x) => answersOnly.has(ruleKey(x)))) };
+}
+
+/** Each finding with the overlay entries that cause it (without them it goes away) and what to do. */
+function advise(results, overlay, check) {
+  const entries = ["tokens", "picks"].flatMap((kind) => (overlay[kind] ?? []).map((e) => ({ kind, e, key: entryKey[kind](e) })));
+  const cache = new Map();
+  const without = (dropped) => {
+    const name = dropped.map((d) => d.key).join();
+    if (!cache.has(name)) {
+      const gone = new Set(dropped.map((d) => d.e));
+      const rest = { ...overlay, tokens: (overlay.tokens ?? []).filter((e) => !gone.has(e)), picks: (overlay.picks ?? []).filter((e) => !gone.has(e)) };
+      cache.set(name, new Set(check(rest).results.flatMap((r) => r.findings)));
+    }
+    return cache.get(name);
+  };
+  return results.map(({ rule, findings }) => ({
+    rule,
+    findings: findings.map((finding) => {
+      let causes = entries.filter((x) => !without([x]).has(finding));
+      if (!causes.length && entries.length && !without(entries).has(finding)) causes = entries;
+      const named = causes.length ? `Entry: ${causes.map((x) => x.key).join(", ")}.` : "";
+      return [finding, named, ADVICE[rule] ?? ""].filter(Boolean).join(" ");
+    }),
+  }));
+}
+
 /**
  * Join a source and an overlay, and check the result (ADR-002 section 3). No file access.
  * Returns { ok, problems, results, scheme, text, hash, review }. problems are overlay problems; results are
@@ -105,14 +160,34 @@ export function joinProject({ source, overlay, g, stored, raised = [], validate,
   }
   const problems = overlayProblems(source, overlay, g);
   if (problems.length) return { ok: false, problems, results: [] };
-  const scheme = applyOverlay(source, overlay);
-  const results = checkScheme(scheme, { grammar: g, validate, stored });
+  const check = (o) => {
+    const scheme = applyOverlay(source, o, g);
+    // A value the overlay sets itself may differ from what its record generates.
+    const set = new Set((o.tokens ?? []).map((e) => e.path));
+    const rules = measured(source, o, g, scheme);
+    const results = [...checkScheme(scheme, { grammar: g, validate, stored, set }), { rule: "measured rules hold", findings: rules.refused }];
+    return { scheme, results, broken: rules.broken };
+  };
+  const checked = check(overlay);
+  const { scheme } = checked;
+  const results = advise(checked.results, overlay, check);
   const { text, hash } = builtText(scheme);
-  const review = reviewList(source, overlay, g, raised);
+  const review = { ...reviewList(source, overlay, g, raised), broken: checked.broken };
   return { ok: results.every((r) => !r.findings.length), problems, results, scheme, text, hash, review };
 }
 
 const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
+
+/** The values one more changed answer would move in the project at dir, from and to. */
+export function projectValues(dir, { question, option }, { roots = assetRoots() } = {}) {
+  const { overlay } = readOverlay(dir);
+  const g = grammar(roots);
+  const source = sourceFor(overlay, roots);
+  const own = source.answers.find((a) => a.question === question);
+  const others = (overlay.answers ?? []).filter((a) => a.question !== question);
+  const next = own?.option === option ? others : [...others, { question, option, why: "A planned change.", because: [question] }];
+  return movedValues(applyOverlay(source, overlay, g), applyOverlay(source, { ...overlay, answers: next }, g));
+}
 
 /**
  * What tokens/build.mjs lays over tokens/src: every token overlay.json names, and any other value the

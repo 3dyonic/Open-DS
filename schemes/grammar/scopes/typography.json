@@ -124,19 +124,55 @@
           "id": "few",
           "label": "Only the steps the screens need",
           "description": "The scale keeps the few sizes the screens use, and nothing in between.",
-          "creates": []
+          "creates": [],
+          "sets": {
+            "type.ratio": 1.2,
+            "type.steps": {
+              "display": 3,
+              "title": 2,
+              "heading": 1,
+              "body": 0,
+              "label": -1,
+              "caption": -1,
+              "data": 0
+            }
+          }
         },
         {
           "id": "some",
           "label": "One step per kind of text",
           "description": "One size each for caption, body, heading, title and display.",
-          "creates": []
+          "creates": [],
+          "sets": {
+            "type.ratio": 1.26,
+            "type.steps": {
+              "display": 3,
+              "title": 2,
+              "heading": 1,
+              "body": 0,
+              "label": -1,
+              "caption": -1,
+              "data": 0
+            }
+          }
         },
         {
           "id": "many",
           "label": "Fine steps, so pages can set their own rhythm",
           "description": "Many close sizes, so a page can tune its hierarchy and pace.",
-          "creates": []
+          "creates": [],
+          "sets": {
+            "type.ratio": 1.12,
+            "type.steps": {
+              "display": 8,
+              "title": 6,
+              "heading": 4,
+              "body": 0,
+              "label": -1,
+              "caption": -2,
+              "data": 0
+            }
+          }
         }
       ]
     },
@@ -172,17 +208,26 @@
         {
           "id": "small",
           "label": "Small",
-          "creates": []
+          "creates": [],
+          "sets": {
+            "type.base": 14
+          }
         },
         {
           "id": "regular",
           "label": "Regular",
-          "creates": []
+          "creates": [],
+          "sets": {
+            "type.base": 16
+          }
         },
         {
           "id": "large",
           "label": "Large",
-          "creates": []
+          "creates": [],
+          "sets": {
+            "type.base": 18
+          }
         }
       ]
     },

@@ -103,7 +103,7 @@ function readme(scheme, name, brands) {
     "",
     "## Change the scheme",
     "",
-    "Write each change in `overlay.json`, with a why and a because, then run `npm run tokens`: it builds the scheme and lays the changed values over `tokens/src/` in the CSS. A changed answer moves no value: the build lists the rules, variants and picks that cite it. Edit each one in the overlay, or add its id to `reviewed`. `npx open-ds build --strict` fails while any item is open.",
+    "Write each change in `overlay.json`, with a why and a because, then run `npm run tokens`: it builds the scheme and lays the changed values over `tokens/src/` in the CSS. A changed answer about type sizes, type steps, control heights or spacing moves those values, and the build shows each one. The build also lists the rules, variants and picks that cite a changed answer. Edit each one in the overlay, or add its id to `reviewed`. `npx open-ds build --strict` fails while any item is open.",
     "",
     "## Built on open source",
     "",

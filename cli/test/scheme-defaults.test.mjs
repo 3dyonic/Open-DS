@@ -24,8 +24,8 @@ test("loading fills every component key, and saving gives back the same file", (
     const full = loadScheme(id, roots);
     const stored = storedScheme(id, roots);
     // The file also leaves out the generated scales and spacing steps (OD-292).
-    assert.equal(JSON.stringify(withoutTypeAndSpace(withoutGenerated(withoutDefaults(full, g)))), JSON.stringify(stored), id);
-    assert.equal(JSON.stringify(withTypeAndSpace(withGenerated(withDefaults(stored, g)))), JSON.stringify(full), id);
+    assert.equal(JSON.stringify(withoutTypeAndSpace(withoutGenerated(withoutDefaults(full, g)), g)), JSON.stringify(stored), id);
+    assert.equal(JSON.stringify(withTypeAndSpace(withGenerated(withDefaults(stored, g)), g)), JSON.stringify(full), id);
   }
 });
 

@@ -942,7 +942,7 @@ export const CHECKS = {
           if (!s.answers.some((a) => a.question === q)) gaps.push(`${id}: the type scale follows ${q}, which is not an answer`);
         for (const role of Object.keys(type).filter((k) => !k.startsWith("$")))
           if (!(role in spec.steps)) gaps.push(`${id}: type.${role} has no step on the scale`);
-        const own = generatedProblems(s, c.storedScheme(id)).filter((p) => /: (type|font)\./.test(p));
+        const own = generatedProblems(s, c.storedScheme(id), c.grammar()).filter((p) => /: (type|font)\./.test(p));
         gaps.push(...own);
         const px = sizes(spec);
         const lines = lineHeights(spec);
@@ -983,9 +983,9 @@ export const CHECKS = {
           continue;
         }
         gaps.push(
-          ...spaceProblems(space, { vocabulary: spacing?.use_cases, definition: answer("spacing.definition") }).map((p) => `${id}: ${p}`),
+          ...spaceProblems(space, { vocabulary: spacing?.use_cases, definition: answer("spacing.definition"), grammar: c.grammar() }).map((p) => `${id}: ${p}`),
           ...controlProblems(size).map((p) => `${id}: ${p}`),
-          ...generatedProblems(s, c.storedScheme(id)).filter((p) => /: (space|size)\./.test(p)),
+          ...generatedProblems(s, c.storedScheme(id), c.grammar()).filter((p) => /: (space|size)\./.test(p)),
         );
         for (const q of [...(space.follows ?? []), ...(size.follows ?? [])])
           if (!s.answers.some((a) => a.question === q)) gaps.push(`${id}: a record follows ${q}, which is not an answer`);
@@ -993,7 +993,7 @@ export const CHECKS = {
           for (const k of Object.keys(semantic.space[group] ?? {}).filter((k) => !k.startsWith("$")))
             if (!(`${group}.${k}` in space["use-cases"])) gaps.push(`${id}: space.${group}.${k} has no use case`);
         const want = {
-          ...Object.fromEntries(Object.entries(spaceValues(space, baseOf(answer("spacing.definition")))).map(([k, v]) => [`space.${k}`, v])),
+          ...Object.fromEntries(Object.entries(spaceValues(space, baseOf(c.grammar(), answer("spacing.definition")))).map(([k, v]) => [`space.${k}`, v])),
           ...Object.fromEntries(Object.entries(controlHeights(size)).map(([k, v]) => [`size.${k}`, v])),
         };
         for (const [name, value] of Object.entries(want)) {

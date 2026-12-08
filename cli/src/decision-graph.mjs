@@ -16,7 +16,7 @@ import { checkMotion, familyOf, ms } from "./motion.mjs";
 import { questions } from "./schemes.mjs";
 import { grammarRelations, relationResults } from "./shape-elevation.mjs";
 import { MULTIPLIERS, steps as mapSteps } from "./spacing-map.mjs";
-import { baseOf, controlHeights } from "./spacing-use-cases.mjs";
+import { baseOf, controlHeights, onGrid } from "./spacing-use-cases.mjs";
 import { contrastRatio } from "./token-measure.mjs";
 import { flatTokens } from "./tokens.mjs";
 import { pairsIn, toneRole } from "./tones.mjs";
@@ -443,13 +443,14 @@ function spaceChecks(scheme, g, c, { theme, index, name }) {
   if (c.match === "base-multiple") {
     const spec = recordsOf(scheme).space;
     const option = (scheme.answers ?? []).find((a) => a.question === "spacing.definition")?.option;
-    const base = baseOf(option);
+    const base = baseOf(g, option);
     if (!spec || !base) return [];
     for (const t of held) {
       const u = spec["use-cases"][t.replace(/^space\./, "")];
       if (!u) continue;
       const useCase = [u.level, u.relation, u.reach].filter(Boolean).join(" ");
-      add([t], px(t) === base * u.multiple, `${t} is ${plain(px(t))}px; the ${base}px base × ${plain(u.multiple)} for its ${useCase} use case gives ${plain(base * u.multiple)}px`);
+      const want = onGrid(base * u.multiple);
+      add([t], px(t) === want, `${t} is ${plain(px(t))}px; the ${base}px base × ${plain(u.multiple)} for its ${useCase} use case gives ${plain(want)}px`);
     }
   } else if (c.match === "control-scale") {
     const spec = recordsOf(scheme).size;
