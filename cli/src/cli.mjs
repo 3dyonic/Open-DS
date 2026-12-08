@@ -529,8 +529,8 @@ export async function run(argv) {
       const { writeProjectKit } = await import("./figma-kit.mjs");
       const kit = writeProjectKit(resolve(flag(args, "--dir", ".")), flag(args, "--out", undefined));
       out(kit, () => {
-        console.log(`Wrote the Figma kit of ${kit.id} (sha256 ${kit.hash.slice(0, 12)}): ${kit.variables} variables in ${kit.modes.join(", ")}, ${kit.textStyles} text styles.`);
-        console.log(`In Figma: open a new file, then Plugins, Development, Import plugin from manifest: ${join(kit.plugin, "manifest.json")}`);
+        console.log(`Wrote the Figma kit of ${kit.name}, built from ${kit.id} (sha256 ${kit.hash.slice(0, 12)}): ${kit.variables} variables in ${kit.modes.join(", ")}, ${kit.textStyles} text styles.`);
+        console.log(`In Figma: open a new file, then Plugins, Development, Import plugin from manifest: ${join(kit.plugin, "manifest.json")}. Then run "Generate new kit".`);
       });
       return 0;
     }

@@ -16,7 +16,7 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve as at } from "node:path";
+import { basename, join, resolve as at } from "node:path";
 import {
   COMPONENT_HELPERS,
   FAMILIES,
@@ -860,7 +860,7 @@ cv.setExplicitVariableModeForCollection(semantic, semantic.modes[0].modeId);
 bindFill(cv, 'color/surface/canvas') || (cv.fills = [{ type: 'SOLID', color: PAPER }]);
 const top = figma.createAutoLayout('VERTICAL', { name: 'Title', itemSpacing: 20 }); top.fills = []; cv.appendChild(top);\nconst VV = (n) => V(n) || V(n + '/default');\nconst display = (await figma.getLocalTextStylesAsync()).find((s) => s.name === 'Type/display');\nconst displayFont = display ? await load(display.fontName) : bold;
 const eyebrow = await text('OPEN DS · FIGMA KIT', { font: semi, size: 18 }); bindFill(eyebrow, 'color/action/primary/default') || (eyebrow.fills = [{ type: 'SOLID', color: ACCENT }]); top.appendChild(eyebrow);
-const title = await text(D.name, { font: displayFont, size: 120 }); bindFill(title, 'color/text/primary'); top.appendChild(title);
+const title = await text(D.name, { font: displayFont, size: 120, width: 1408 }); bindFill(title, 'color/text/primary'); top.appendChild(title);
 const sum = await text(D.summary, { font: sans, size: 34, width: 1180, lineHeight: 44 }); bindFill(sum, 'color/text/secondary'); top.appendChild(sum);
 // The scheme's colours.
 const strip = figma.createAutoLayout('HORIZONTAL', { name: 'Colours', itemSpacing: 0 }); cv.appendChild(strip); strip.layoutSizingHorizontal = 'FILL';
@@ -875,7 +875,7 @@ const compPage = figma.root.children.find((p) => p.name === 'Components');
 let set = null;
 if (compPage) { await compPage.loadAsync(); set = compPage.children.find((n) => n.name === 'Button' && n.type === 'COMPONENT_SET') || null; }
 if (set && set.type === 'COMPONENT_SET') { const inst = set.defaultVariant.createInstance(); inst.rescale(1.6); foot.appendChild(inst); }
-const facts = await text(D.modes.length + ' themes: ' + D.modes.join(', ') + '\\n' + D.counts.variables + ' variables · ' + D.counts.components + ' components · ' + D.counts.answers + ' answered questions\\nScheme ' + D.id + ' ' + D.version + (D.hash ? ' · sha256 ' + D.hash.slice(0, 12) + ' · tokens ' + D.tokensHash.slice(0, 12) : '') + ' · generated from the scheme', { font: sans, size: 20, lineHeight: 30 });
+const facts = await text(D.modes.length + ' themes: ' + D.modes.join(', ') + '\\n' + D.counts.variables + ' variables · ' + D.counts.components + ' components · ' + D.counts.answers + ' answered questions\\n' + (D.hash ? 'Built from ' : 'Scheme ') + D.id + ' ' + D.version + (D.hash ? ' · sha256 ' + D.hash.slice(0, 12) + ' · tokens ' + D.tokensHash.slice(0, 12) : '') + ' · generated from the scheme', { font: sans, size: 20, lineHeight: 30 });
 bindFill(facts, 'color/text/secondary'); foot.appendChild(facts);
 // The file records which scheme, and which build of it, the kit shows.
 figma.root.setSharedPluginData('open_ds', 'scheme', JSON.stringify({ id: D.id, version: D.version, hash: D.hash || null, tokensHash: D.tokensHash || null }));
@@ -914,15 +914,33 @@ export function kitScripts(input) {
   return { data: d, scripts };
 }
 
-/** One development plugin with every scheme's kit: figma/plugin/ (manifest.json, code.js, ui.html). */
-export function writePlugin(dir, inputs) {
+/** The plugin of the shipped kits: one plugin with every scheme in it. */
+const SHIPPED = { name: "Open DS kits", id: "open-ds-kits" };
+
+/**
+ * The plugin of one project's kit. Figma tells development plugins apart by id, so two with one id run each
+ * other's code. The id holds the project's name and folder; figma-kit/ is not committed.
+ */
+const projectPlugin = (dir) => {
+  const slug = projectName(dir).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  return { name: "Generate new kit", id: `open-ds-kit-${slug}-${sha256(at(dir)).slice(0, 8)}` };
+};
+
+/** The name in the project's package.json, or its folder's name. */
+const projectName = (dir) => {
+  const file = join(dir, "package.json");
+  const name = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")).name : "";
+  return name || basename(at(dir));
+};
+
+/** One development plugin with the kits given: figma/plugin/ (manifest.json, code.js, ui.html). */
+export function writePlugin(dir, inputs, plugin = SHIPPED) {
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     join(dir, "manifest.json"),
     JSON.stringify(
       {
-        name: "Open DS kits",
-        id: "open-ds-kits",
+        ...plugin,
         api: "1.0.0",
         main: "code.js",
         ui: "ui.html",
@@ -987,7 +1005,7 @@ figma.ui.onmessage = async (msg) => {
   writeFileSync(
     join(dir, "ui.html"),
     `<style>body{font:13px Inter,system-ui,sans-serif;margin:16px;color:#16140f}select,button{width:100%;height:32px;margin-top:8px;font:inherit}button{background:#16140f;color:#f6f2e9;border:0;border-radius:4px;font-weight:600}p{color:#645e50}</style>
-<b>Open DS kits</b>
+<b>${plugin.name}</b>
 <p>Builds the scheme's kit in this file: variables, styles, foundations, components, every question and answer, and the cover. Running it again rebuilds the kit.</p>
 <select id="kit"></select><button id="run">Build the kit</button><p id="status"></p>
 <script>
@@ -1006,7 +1024,13 @@ export function projectKit(dir, roots = assetRoots()) {
   const scheme = JSON.parse(text);
   const css = readFileSync(join(dir, "build/tokens.css"), "utf8");
   return {
-    scheme,
+    // The kit is the project's, so it carries the project's name. The id and version still say what it is built from.
+    // The source's description starts with the source's name, so the project gets its own.
+    scheme: {
+      ...scheme,
+      name: projectName(dir),
+      description: `The design system of ${projectName(dir)}. It is built from the scheme ${scheme.id} ${scheme.version}.`,
+    },
     grammar: loadGrammar(ownRoots(dir, roots)),
     css,
     tokens: JSON.parse(readFileSync(join(dir, `build/json/${scheme.themes[0].id}.tokens.json`), "utf8")),
@@ -1045,6 +1069,6 @@ export function writeProjectKit(dir, out, roots) {
   const input = projectKit(dir, roots);
   const to = out ? at(out) : join(at(dir), "figma-kit");
   const { data, scripts } = writeScripts(join(to, "scripts"), input);
-  writePlugin(join(to, "plugin"), [input]);
-  return { id: data.id, hash: data.hash, plugin: join(to, "plugin"), scripts: scripts.length, variables: data.variables.length, modes: data.modes, textStyles: data.textStyles.length };
+  writePlugin(join(to, "plugin"), [input], projectPlugin(dir));
+  return { id: data.id, name: data.name, hash: data.hash, plugin: join(to, "plugin"), scripts: scripts.length, variables: data.variables.length, modes: data.modes, textStyles: data.textStyles.length };
 }

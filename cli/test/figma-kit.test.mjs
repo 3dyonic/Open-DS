@@ -70,6 +70,30 @@ test("the kit of a project shows its own font, radius, control height and neutra
   new Function(readFileSync(join(dir, "figma-kit", "plugin", "code.js"), "utf8"));
 });
 
+test("the plugin has its own name and id, and the kit inside is named after the project", () => {
+  const manifest = (folder) => JSON.parse(readFileSync(join(folder, "figma-kit", "plugin", "manifest.json"), "utf8"));
+  const other = join(work, "two", "acme");
+  createProject("dense-data", other);
+  symlinkSync(join(REPO, "tokens", "node_modules"), join(other, "node_modules"), "dir");
+  writeProjectKit(other);
+  writeProjectKit(dir);
+  assert.equal(manifest(dir).name, "Generate new kit");
+  assert.match(manifest(dir).id, /^open-ds-kit-acme-[0-9a-f]{8}$/);
+  assert.notEqual(manifest(dir).id, manifest(other).id, "two projects with one name");
+  const { id } = manifest(dir);
+  writeProjectKit(dir);
+  assert.equal(manifest(dir).id, id, "the same project keeps its id");
+
+  edit(dir, "package.json", (p) => (p.name = "my-product"));
+  writeProjectKit(dir);
+  assert.equal(kitData(projectKit(dir)).name, "my-product");
+  assert.match(readFileSync(join(dir, "figma-kit", "plugin", "code.js"), "utf8"), /"mine": \{ name: "my-product"/);
+  assert.match(manifest(dir).id, /^open-ds-kit-my-product-/);
+  const written = readFileSync(join(dir, "figma-kit", "plugin", "code.js"), "utf8");
+  assert.ok(!written.includes("Dense data is an Open DS scheme"), "the source's name is not on the intro page");
+  assert.ok(written.includes("The design system of my-product."));
+});
+
 test("a status badge reads on its fill in dark, in the project's CSS and in its kit", () => {
   const data = kitData(projectKit(dir));
   const dark = data.modes.find((m) => /dark/i.test(m));

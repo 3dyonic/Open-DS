@@ -24,7 +24,7 @@ In a project that `open-ds create` made:
 npx open-ds kit
 ```
 
-It builds the project's tokens first, so the kit is never older than your files. It writes `figma-kit/plugin/` (a development plugin) and `figma-kit/scripts/` from the project's `build/`, so the variables, text styles and components show your values. The cover and the file record the scheme's id, the hash of `build/scheme.json` and the hash of `build/tokens.css`. In Figma desktop, open a new file, then Plugins, Development, Import plugin from manifest, and pick `figma-kit/plugin/manifest.json`. Nothing is published.
+It builds the project's tokens first, so the kit is never older than your files. It writes `figma-kit/plugin/` (a development plugin) and `figma-kit/scripts/` from the project's `build/`, so the variables, text styles and components show your values. The plugin is named "Generate new kit", and the kit takes the project's name from `package.json`. Each project's plugin has its own ID. The cover and the file record the scheme's id, the hash of `build/scheme.json` and the hash of `build/tokens.css`. In Figma desktop, open a new file, then Plugins, Development, Import plugin from manifest, and pick `figma-kit/plugin/manifest.json`. Nothing is published.
 
 ## Make or update a shipped kit
 

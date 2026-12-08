@@ -57,7 +57,7 @@ In a project made before `overlay.json`, `upgrade` reads `scheme.json` and `open
 
 When `overlay.json` cannot hold a change, give the project its own scheme: `npx open-ds scheme new <id> --from <scheme>`, with `--overlay overlay.json` to carry the changes you have. It writes the scheme and a copy of the grammar into `schemes/`, and `schemes/README.md` says where to edit. There you can add primitives and change records, fonts, key colors and sizes. `build` runs the same checks, lists what your scheme adds, and writes `tokens/src/` from it. It refuses a renamed, added or removed decision token name, a grammar change that is not an addition, a new primitive with no reason and a new excuse from a rule. `upgrade` and `export` do not move such a project.
 
-For Figma, `npx open-ds kit` builds the tokens and writes the project's own kit to `figma-kit/`: a development plugin with its variables, text styles and components, marked with the scheme's id and hash. Nothing is published.
+For Figma, `npx open-ds kit` builds the tokens and writes the project's own kit to `figma-kit/`: a development plugin named "Generate new kit", with its variables, text styles and components. The kit takes the project's name from `package.json` and records the scheme's id and hash. Nothing is published.
 
 `npx open-ds export --out <folder>` writes a scheme as one folder: `manifest.json`, `overlay.json`, `open-ds.lock` and `build/scheme.json`. In a project it takes the project's files, which must be built. `npx open-ds export <scheme> --out <folder>` takes a scheme as it ships, with an empty overlay.
 
