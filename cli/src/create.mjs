@@ -87,7 +87,7 @@ function readme(scheme, name, brands) {
     "| `src/styles/index.css` | Tailwind, the built tokens, the theme and the base styles. |",
     "| `stories/` | Storybook stories, with the usage rules next to each component. |",
     "| `docs/` | The Docusaurus docs: reasons, voice, foundations, components, themes. |",
-    "| `overlay.json` | Your changes to the source scheme: answers, picks, usage rules and tokens, each with a why and a because. Edit it, then run `npx open-ds build`. |",
+    "| `overlay.json` | Your changes to the source scheme: answers, picks, usage rules and tokens, each with a why and a because. Edit it, then run `npm run tokens`. Its values win over `tokens/src/`. |",
     "| `build/scheme.json` | The answer map that the build joins from the source and your overlay: every decision with why and because, every usage rule, the voice. Do not edit it. |",
     "| `open-ds.lock` | The versions and hashes the scheme was built from. `npx open-ds upgrade` moves it to a new source. |",
     "| `AGENTS.md`, `context/`, `.claude/skills/` | What a coding agent reads before it writes UI. AGENTS.md holds the rules that always apply; `context/` holds one short booklet per component, color and task, and a router (`index.json`) that says what to load for a file. |",
@@ -103,7 +103,7 @@ function readme(scheme, name, brands) {
     "",
     "## Change the scheme",
     "",
-    "Write each change in `overlay.json`, with a why and a because, then run `npx open-ds build`. A changed answer moves no value: the build lists the rules, variants and picks that cite it. Edit each one in the overlay, or add its id to `reviewed`. `npx open-ds build --strict` fails while any item is open.",
+    "Write each change in `overlay.json`, with a why and a because, then run `npm run tokens`: it builds the scheme and lays the changed values over `tokens/src/` in the CSS. A changed answer moves no value: the build lists the rules, variants and picks that cite it. Edit each one in the overlay, or add its id to `reviewed`. `npx open-ds build --strict` fails while any item is open.",
     "",
     "## Built on open source",
     "",
@@ -203,7 +203,9 @@ export function createProject(
 
   // The token source, as DTCG files the team owns and edits: one file per group, in folders.
   // Semantic descriptions come from the grammar's guidance, written once for every scheme.
-  const t = withGuidance(scheme, g).tokens;
+  // The values are the source's: what the overlay changes is laid over them by tokens/build.mjs,
+  // so removing an overlay entry brings the source's value back.
+  const t = withGuidance(source, g).tokens;
   const groups = (tree) =>
     Object.entries(tree).filter(([k]) => !k.startsWith("$"));
   // Primitives: color/<hue>, font/<part>, motion/<duration|easing>, and one file for each other group.

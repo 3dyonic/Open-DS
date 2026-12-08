@@ -209,7 +209,7 @@ export function agentsCore(scheme, g, { brand, components }) {
     "",
     "## Files",
     "",
-    `- \`tokens/src/\`: the token source; edit, then \`npm run tokens\`. ${optionsRule(g)} \`build/scheme.json\`: every answer with why; change it through \`overlay.json\`, then \`npx open-ds build\`.`,
+    `- \`tokens/src/\`: the token source; edit, then \`npm run tokens\`. ${optionsRule(g)} \`build/scheme.json\`: every answer with why; change it through \`overlay.json\`, then \`npm run tokens\` (its values win over \`tokens/src/\`).`,
     "- `src/components/ui/`: the components; they read only component keys. `stories/`, `docs/`: Storybook and docs.",
     `- \`context/\`: the booklets and the router. Regenerate with \`npx open-ds context --write\`.${brand ? ` Brand: \`data-brand="${brand}"\` on \`<html>\`.` : ""}`,
     "",
