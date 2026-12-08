@@ -1105,6 +1105,41 @@ export const CHECKS = {
         : ok(`${n} considerations met in words, across ${qs.length} question in ${SCHEMES.length} schemes`);
     },
   },
+  "disabled-reads-weaker": {
+    requires: ["schemes/grammar.json", "cli/src/ramps.mjs"],
+    run: async (c) => {
+      // Disabled text has to look unavailable: clearly weaker than secondary text, in every brand and
+      // mode. Its lowest contrast, 4.5:1, is held by cli/test/accepted-decisions.test.mjs.
+      const { contrast } = await import(pathToFileURL(c.p("cli/src/ramps.mjs")).href);
+      const at = (tree, path) => path.split(".").reduce((n, k) => n?.[k], tree)?.$value;
+      const gaps = [];
+      let n = 0;
+      for (const id of SCHEMES) {
+        const s = c.scheme(id);
+        for (const [brand, { theme }] of Object.entries(s.tokens.brands)) {
+          for (const mode of ["light", "dark"]) {
+            const hex = (path) => {
+              let v = at(theme[mode], path) ?? at(theme.base, path);
+              while (typeof v === "string" && v.startsWith("{")) {
+                const ref = v.slice(1, -1);
+                v = at(theme[mode], ref) ?? at(theme.base, ref) ?? at(s.tokens.primitive, ref);
+              }
+              return v;
+            };
+            const ground = hex("color.surface.default");
+            const off = contrast(hex("color.disabled.text"), ground);
+            const secondary = contrast(hex("color.text.secondary"), ground);
+            n++;
+            if (!(off <= secondary * 0.7))
+              gaps.push(`${id} ${brand} ${mode}: disabled ${off.toFixed(1)}:1, secondary ${secondary.toFixed(1)}:1`);
+          }
+        }
+      }
+      return gaps.length
+        ? bad(`${gaps.length}: ${gaps.slice(0, 6).join("; ")}`)
+        : ok(`disabled text is clearly weaker than secondary text in ${n} brand and mode pairs`);
+    },
+  },
   "anatomy-assets": {
     requires: ["schemes/grammar.json"],
     run: (c) => {

@@ -191,7 +191,7 @@ const RULES = [
     why: (c) => {
       const part = c.path.split(".")[2];
       if (part === "text")
-        return `${c.pick}: ${r1(ratio(c.v(c.path), c.v("color.surface.default")))} on surface.default, under the floor on purpose, so the control reads as unavailable. Disabled text has no contrast minimum.`;
+        return `${c.pick}: ${r1(ratio(c.v(c.path), c.v("color.surface.default")))} on surface.default. It is dimmer than secondary text, so the control looks unavailable. On this surface it stays at 4.5:1 or more.`;
       return `${c.pick}: the ${part} of a control that cannot be used, flat and quiet, so it never reads as an action.`;
     },
   },
