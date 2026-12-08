@@ -2,7 +2,7 @@
 // primitives and change records, fonts, key colors and the grammar; it cannot rename a decision or loosen a rule.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -166,6 +166,15 @@ test("an overlay is folded into the new scheme, and a value set by hand stays in
   assert.equal(r.scheme.answers.find((a) => a.question === "typography.values").option, "large");
   assert.match(css(dir), /--type-body-font-size: 1\.125rem/);
   assert.match(css(dir), /--space-gap-section: 2rem/);
+});
+
+test("a blank reason stops scheme new before it writes anything", () => {
+  const dir = project("blank-why");
+  const overlay = { ...read(dir, "overlay.json"), usage: [{ situation: "x", use: "A test rule.", why: "  ", because: ["shape.values"] }] };
+  writeFileSync(join(dir, "overlay.json"), json(overlay));
+  assert.throws(() => newScheme(dir, "mine", { from: "dense-data", overlayPath: "overlay.json" }), /\/usage\/0\/why is blank\. Write the reason\./);
+  assert.ok(!existsSync(join(dir, OWN.schemes)));
+  assert.deepEqual(read(dir, "overlay.json"), overlay);
 });
 
 test("the command makes the scheme, and upgrade and export say what they do with it", () => {

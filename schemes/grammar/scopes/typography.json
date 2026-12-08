@@ -136,7 +136,8 @@
               "caption": -1,
               "data": 0
             }
-          }
+          },
+          "why": "Each heading is 1.2 times the one below, enough to tell them apart."
         },
         {
           "id": "some",
@@ -154,7 +155,8 @@
               "caption": -1,
               "data": 0
             }
-          }
+          },
+          "why": "Each heading is 1.26 times the one below, so each level is easy to see."
         },
         {
           "id": "many",
@@ -172,7 +174,8 @@
               "caption": -2,
               "data": 0
             }
-          }
+          },
+          "why": "Many levels need small steps, or the largest heading gets too big."
         }
       ]
     },
@@ -211,7 +214,8 @@
           "creates": [],
           "sets": {
             "type.base": 14
-          }
+          },
+          "why": "Small text fits more rows on a screen, for people who work close to it."
         },
         {
           "id": "regular",
@@ -219,7 +223,8 @@
           "creates": [],
           "sets": {
             "type.base": 16
-          }
+          },
+          "why": "This is the usual browser text size, so it feels normal to read."
         },
         {
           "id": "large",
@@ -227,7 +232,8 @@
           "creates": [],
           "sets": {
             "type.base": 18
-          }
+          },
+          "why": "Larger text is easier for long reading and for weak sight."
         }
       ]
     },

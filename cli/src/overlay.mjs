@@ -66,6 +66,21 @@ export function sourceValue(source, kind, entry) {
 }
 
 /**
+ * The overlay schema's errors in words. A blank why is one line that says so, without the other errors
+ * the same entry raises (a reviewed entry may also be a bare id, so Ajv asks for a string).
+ */
+export function overlaySchemaProblems(errors = []) {
+  const isBlank = (e) => (e.keyword === "pattern" || e.keyword === "minLength") && e.instancePath.endsWith("/why");
+  const blank = [...new Set(errors.filter(isBlank).map((e) => e.instancePath))];
+  const entries = blank.map((path) => path.slice(0, -"/why".length));
+  const others = errors.filter((e) => !blank.includes(e.instancePath) && !entries.includes(e.instancePath));
+  return [
+    ...blank.map((path) => `overlay.json ${path} is blank. Write the reason.`),
+    ...others.map((e) => `overlay.json ${e.instancePath || "/"} ${e.message}`),
+  ];
+}
+
+/**
  * Every problem with an overlay against its source, one plain line each: a wrong source, an entry for a
  * question, situation, brand, mode or token the source does not have, or a because that cites a question
  * the joined scheme does not answer. [] when the overlay is fine. The JSON Schema checks the shape first.

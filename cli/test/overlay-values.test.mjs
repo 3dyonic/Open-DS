@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { after, before, test } from "node:test";
+import Ajv2020 from "ajv/dist/2020.js";
 import { schemeValidator } from "../src/build.mjs";
 import { createProject } from "../src/create.mjs";
 import { applyOverlay, emptyOverlay } from "../src/overlay.mjs";
@@ -273,4 +274,37 @@ test("change in a project predicts what the project would get", () => {
   const out = spawnSync(process.execPath, [CLI, "change", ".", "typography.values", own], { cwd: other, encoding: "utf8" });
   const px = value(source, "type.body.font-size");
   assert.ok(out.stdout.includes(`semantic.type.body.font-size  {font.size.16} → ${px}`), out.stdout + out.stderr);
+});
+
+test("a blank reason is refused in every kind of overlay entry, and a short one is accepted", () => {
+  const source = loadScheme("dense-data");
+  const kinds = {
+    answers: (why) => ({ answers: [{ ...answer("typography.values", "large"), why }] }),
+    tokens: (why) => ({ tokens: [{ ...entry("semantic.radius.control", "{radius.8}").tokens[0], why }] }),
+    picks: (why) => ({ picks: [{ brand: "default", mode: "light", token: "theme.color.text.muted", value: "{color.neutral.700}", because: ["shape.values"], why }] }),
+    usage: (why) => ({ usage: [{ situation: g.situations[0].id, use: "A test rule.", because: ["shape.values"], why }] }),
+    reviewed: (why) => ({ reviewed: [{ id: "usage:" + g.situations[0].id, because: ["shape.values"], why }] }),
+  };
+  for (const [kind, change] of Object.entries(kinds)) {
+    for (const blank of ["", " ", "  \n\t "]) {
+      const r = join_(source, change(blank));
+      assert.equal(r.ok, false, kind);
+      assert.deepEqual(r.problems, [`overlay.json /${kind}/0/why is blank. Write the reason.`]);
+    }
+    const short = join_(source, change("x"));
+    assert.ok(!short.problems.some((p) => p.includes("why")), `${kind}: ${short.problems.join(" | ")}`);
+  }
+});
+
+test("every option that sets numbers says why, and the grammar schema requires it", () => {
+  const options = ANSWERS.flatMap((q) => questions(g)[q].options.filter((o) => o.sets));
+  assert.equal(options.length, 11);
+  for (const o of options) assert.ok(o.why?.trim(), o.id);
+
+  const schema = JSON.parse(readFileSync(join(REPO, "schema", "grammar.schema.json"), "utf8"));
+  const option = new Ajv2020({ strict: false }).compile({ $defs: schema.$defs, $ref: "#/$defs/option" });
+  const [first] = options;
+  assert.ok(option(first), JSON.stringify(option.errors));
+  const { why: _why, ...bare } = first;
+  assert.equal(option(bare), false);
 });

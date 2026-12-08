@@ -6,7 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import Ajv2020 from "ajv/dist/2020.js";
-import { applyOverlay, emptyOverlay, ENTRY_KINDS, MODES, overlayProblems } from "./overlay.mjs";
+import { applyOverlay, emptyOverlay, ENTRY_KINDS, MODES, overlayProblems, overlaySchemaProblems } from "./overlay.mjs";
 import { contrast } from "./ramps.mjs";
 import { pairsIn } from "./tones.mjs";
 import { textFloorOf } from "./quality/relations.mjs";
@@ -16,6 +16,7 @@ import {
   fillScheme,
   grammar,
   loadScheme,
+  overlaySchema,
   questions,
   saveGrammar,
   saveScheme,
@@ -109,7 +110,10 @@ export function newScheme(dir, id, { from, overlayPath, roots = assetRoots() }) 
 
   const g = grammar(roots);
   const base = loadScheme(from, roots);
-  const problems = overlay ? overlayProblems(base, overlay, g) : [];
+  // The same schema as the build, before anything is written.
+  const check = new Ajv2020({ allErrors: true, strict: false }).compile(overlaySchema(roots));
+  let problems = [];
+  if (overlay) problems = check(overlay) ? overlayProblems(base, overlay, g) : overlaySchemaProblems(check.errors);
   if (problems.length) throw new Error(`${overlayPath} cannot be carried in: ${problems.join(" ")}`);
   const calculated = new Set(generatedValues(base, g).filter((v) => v.token).map((v) => v.path));
   const stays = (overlay?.tokens ?? []).filter((t) => calculated.has(t.path));
