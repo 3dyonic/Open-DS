@@ -7,6 +7,7 @@
 //   findToken  build: the token or component key for an intent, with its guidance
 //   fitScheme  choose: the schemes ranked against a product description, with the reasons
 
+import { movedValues, withAnswerValues } from "./answer-values.mjs";
 import { spacingGuide } from "./spacing-map.mjs";
 import { tokenIndex, aliasChain } from "./lands.mjs";
 import { followers } from "./component.mjs";
@@ -392,8 +393,14 @@ export function planChange(scheme, g, change) {
     const scope = g.scopes.find((s) =>
       s.questions.some((x) => x.id === change.question),
     );
+    const next = {
+      ...scheme,
+      answers: [...scheme.answers.filter((a) => a.question !== change.question), { question: change.question, option: opt.id, why: "" }],
+    };
+    const values = answer?.option === opt.id ? [] : movedValues(scheme, withAnswerValues(scheme, next, g));
     return {
       kind: "answer",
+      values,
       question: change.question,
       text: q.text,
       from: answer && {
@@ -404,7 +411,7 @@ export function planChange(scheme, g, change) {
       to: { option: opt.id, label: opt.label },
       same: answer?.option === opt.id,
       edits: [
-        `In the ${scheme.id} source (schemes/${scheme.id}/), set the answer to ${change.question} to "${opt.id}" and write a new why.`,
+        `Set the answer to ${change.question} to "${opt.id}" and write a new why. In a project that create made, add it to overlay.json under answers, then run npm run tokens. In your own scheme or the Open DS repository, edit schemes/.`,
         ...f.map(
           (x) =>
             `Review the answer to ${x} (${label(x)}): it follows from this one.`,
@@ -496,7 +503,7 @@ export function planChange(scheme, g, change) {
       from: prim.$value,
       to: change.value,
       edits: [
-        `In schemes/${scheme.id}/scheme.json, set tokens.primitive.${change.token} to ${change.value}, then rebuild the tokens.`,
+        `Set primitive.${change.token} to ${change.value}. In a project that create made, add it to overlay.json under tokens, with a why and a because, then run npm run tokens. In the Open DS repository, set tokens.primitive.${change.token} in schemes/${scheme.id}/scheme.json.`,
         ...pairs
           .filter((p) => !p.pass)
           .map(

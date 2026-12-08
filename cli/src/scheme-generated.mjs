@@ -58,7 +58,7 @@ export function withGenerated(scheme, { graded } = {}) {
   const t = scheme?.tokens;
   if (!t) return scheme;
   const colors = t.primitive?.color ?? {};
-  const hues = Object.entries(colors).filter(([, g]) => spec(g) && MODES.some((m) => !g[m]));
+  const hues = Object.entries(colors).filter(([, g]) => spec(g)?.generated && MODES.some((m) => !g[m]));
   let color = colors;
   if (hues.length) {
     const canvas = darkCanvas(scheme);

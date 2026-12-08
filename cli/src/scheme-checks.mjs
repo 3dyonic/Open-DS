@@ -90,7 +90,8 @@ export function spacingOffGrid(scheme) {
   const check = (group, prefix) =>
     walk(group, prefix, (p) => {
       if (p === "component-spacing-map.hairline") return;
-      const px = Math.round(parseFloat(String(resolve(all, p)?.value ?? "")) * 16 * 1000) / 1000;
+      const written = String(resolve(all, p)?.value ?? "");
+      const px = Math.round(parseFloat(written) * (written.endsWith("px") ? 1 : 16) * 1000) / 1000;
       if (!(px % 4 === 0 && px <= 64)) gaps.push(`${scheme.id}: ${p} is ${px}px`);
     });
   check(scheme.tokens.semantic.space, "space");
@@ -122,6 +123,15 @@ export function measurePairs(scheme, pairsOf) {
       }
     }
   return { pairs, failing };
+}
+
+/** The contrast pairs that can be measured in one brand and mode, as "<key> on <fill>". A color that is not #RRGGBB cannot. */
+export function measurable(scheme, g, brand, mode) {
+  const all = flatten(themeTokens({ id: scheme.id, tokens: scheme.tokens }, brand, mode));
+  const hex = (p) => /^#[0-9a-f]{6}$/i.test(String(resolve(all, p).value ?? ""));
+  return pairsIn(g, scheme, brand, mode)
+    .filter((p) => hex(p.key) && hex(p.on))
+    .map((p) => `${p.key} on ${p.on}`);
 }
 
 /**
@@ -195,7 +205,7 @@ export function schemaFindings(scheme, validate) {
  * grammar names the contrast pairs; validate is the compiled scheme schema (schemeValidator); stored is the
  * scheme as its file holds it: with it, a type or spacing value set by hand next to its record fails.
  */
-export function checkScheme(scheme, { grammar, validate, stored }) {
+export function checkScheme(scheme, { grammar, validate, stored, set }) {
   const schema = { rule: "matches the scheme schema", findings: schemaFindings(scheme, validate) };
   // The other rules read the scheme's shape, so they run only on a scheme that matches the schema.
   if (schema.findings.length) return [schema];
@@ -206,6 +216,6 @@ export function checkScheme(scheme, { grammar, validate, stored }) {
     { rule: "picks cite answers", findings: picksCiteAnswers(scheme).gaps },
     { rule: "spacing on the grid", findings: spacingOffGrid(scheme) },
     { rule: "contrast pairs pass", findings: contrastPairs(scheme, grammar).gaps },
-    { rule: "type and spacing come from their records", findings: generatedProblems(scheme, stored) },
+    { rule: "type and spacing come from their records", findings: generatedProblems(scheme, stored, grammar, set) },
   ];
 }

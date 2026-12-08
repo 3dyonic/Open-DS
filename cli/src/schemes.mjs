@@ -45,7 +45,14 @@ export function assetRoots() {
   };
 }
 
-const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
+const readJson = (p) => {
+  const text = readFileSync(p, "utf8");
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    throw new Error(`${p} is not JSON: ${e.message}. Fix the file.`);
+  }
+};
 
 /** Every JSON file under dir, parsed, by its path relative to base: { "scopes/color.json": {...} }. */
 function readTree(dir, base = dir) {
@@ -155,7 +162,7 @@ export function saveScheme(scheme, roots = assetRoots()) {
   // The folder keeps only what the scheme decides: its own component values, and the key colors
   // and spacing rhythm, not the scales and steps they generate, and the type and spacing
   // records, not the values they generate. loadScheme fills the rest.
-  const stored = withoutTypeAndSpace(withoutGenerated(withoutDefaults(scheme, g)));
+  const stored = withoutTypeAndSpace(withoutGenerated(withoutDefaults(scheme, g)), g);
   const files = splitScheme(stored, g);
   const dir = join(roots.schemes, scheme.id);
   // The folder replaces the single file, and a part that left the scheme leaves no file behind.
@@ -182,12 +189,32 @@ export function storedScheme(id, roots = assetRoots()) {
   throw new Error(`No scheme called "${id}". Run "open-ds list" to see the schemes: ${schemeIds(roots).join(", ")}.`);
 }
 
+/**
+ * The file of a scheme folder that holds a token, from the scheme folder's parent: "<id>/scheme.json". path
+ * starts with the token's tier, such as primitive.radius.4 or brands.default.theme.light.color.on.surface.
+ */
+export function tokenFile(id, path, roots = assetRoots()) {
+  const keys = ["tokens", ...path.split(".")];
+  for (const [file, data] of Object.entries(readTree(join(roots.schemes, id)))) {
+    const node = keys.reduce((n, k) => n?.[k], data);
+    if (node !== undefined && !node.$ref) return `${id}/${file}`;
+  }
+  return `${id}/scheme.json`;
+}
+
+/** Write the note that says where to edit, beside a project's own scheme. */
+export const writeSchemesNote = (text, roots) => writeTree(roots.schemes, { "README.md": text });
+
 /** A scheme with its defaults and generated values. graded overrides the curve flag, for a report that builds both curves. */
 export function loadScheme(id, roots = assetRoots(), { graded } = {}) {
   // The source stores only what the scheme decides; every other component key takes the grammar's default,
   // and the scales and the spacing map come from their recorded rules.
-  return withTypeAndSpace(withGenerated(withDefaults(storedScheme(id, roots), grammar(roots)), { graded }));
+  const g = grammar(roots);
+  return fillScheme(storedScheme(id, roots), g, { graded });
 }
+
+/** A stored scheme with its defaults and generated values, for the grammar given. */
+export const fillScheme = (stored, g, { graded } = {}) => withTypeAndSpace(withGenerated(withDefaults(stored, g), { graded }), g);
 
 /** Every grammar question by id, with its group. */
 export function questions(g = grammar()) {

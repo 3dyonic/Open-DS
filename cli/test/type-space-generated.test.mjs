@@ -10,7 +10,7 @@ import { generatedProblems, withTypeAndSpace, withoutTypeAndSpace } from "../src
 
 const roots = assetRoots();
 const g = grammar(roots);
-const load = (stored) => withTypeAndSpace(withDefaults(stored, g));
+const load = (stored) => withTypeAndSpace(withDefaults(stored, g), g);
 const GENERATED = /^(type\.[a-z-]+\.(font-size|line-height)|space\.(gap|inset)\.[a-z-]+|size\.(control\.[a-z]+|row))$/;
 const PRIMITIVE = /^(font\.(size|line-height|line-box)|space|size)\.[0-9_]+$/;
 
@@ -143,18 +143,18 @@ test("a value a record needs gets its option; saving leaves every generated valu
   assert.equal(loaded.tokens.semantic.size.control.compact.$value, "{size.48}");
   assert.equal(loaded.tokens.primitive.size["48"].$value, "3rem");
   // The file as saveScheme writes it holds the records and descriptions, not the values.
-  assert.deepEqual(withoutTypeAndSpace(load(stored)).tokens.semantic, withDefaults(stored, g).tokens.semantic);
+  assert.deepEqual(withoutTypeAndSpace(load(stored), g).tokens.semantic, withDefaults(stored, g).tokens.semantic);
 });
 
 test("a value set by hand next to its record is a problem; a stored file with none has none", () => {
   for (const id of ["dense-data", "content-first", "accessible-first", "brand-expressive", "multi-brand"]) {
     const stored = storedScheme(id, roots);
-    assert.deepEqual(generatedProblems(load(stored), stored), [], id);
+    assert.deepEqual(generatedProblems(load(stored), stored, g), [], id);
   }
   const stored = storedScheme("dense-data", roots);
   stored.tokens.semantic.type.body["font-size"] = { $type: "dimension", $value: "{font.size.14}" };
   stored.tokens.semantic.space.gap.tight.$value = "{space.8}";
-  const problems = generatedProblems(load(stored), stored);
+  const problems = generatedProblems(load(stored), stored, g);
   assert.ok(problems.some((p) => p.startsWith("dense-data: type.body.font-size is set by hand")), problems.join("; "));
   assert.ok(problems.some((p) => p === "dense-data: space.gap.tight is {space.8}, and its record gives {space.4}"), problems.join("; "));
 });

@@ -1,4 +1,4 @@
-// The components of a Figma kit (OD-149): one recipe per catalogue component, built only from the
+// The components of a Figma kit: one recipe per catalogue component, built only from the
 // scheme's variables, looked up by CSS name, exactly as the code reads them. Components without their
 // own component keys compose the ones that have them (button, input, control, badge, card, table,
 // tabs, overlay, tooltip) with semantic variables, like the code components do.
@@ -40,7 +40,7 @@ function width(node, w) {
   else { node.primaryAxisSizingMode = 'FIXED'; node.counterAxisSizingMode = 'AUTO'; }
   return node;
 }
-const ICONS = { chevron: 'M 4 6 L 8 10 L 12 6', right: 'M 6 4 L 10 8 L 6 12', left: 'M 10 4 L 6 8 L 10 12', check: 'M 3.5 8 L 6.5 11 L 12.5 5', x: 'M 4 4 L 12 12 M 12 4 L 4 12', search: 'M 7 3 C 9.2 3 11 4.8 11 7 C 11 9.2 9.2 11 7 11 C 4.8 11 3 9.2 3 7 C 3 4.8 4.8 3 7 3 Z M 10 10 L 13 13', plus: 'M 8 3 L 8 13 M 3 8 L 13 8', info: 'M 8 7 L 8 11 M 8 5 L 8 5.2', calendar: 'M 3 4 L 13 4 L 13 13 L 3 13 Z M 3 7 L 13 7 M 6 2.5 L 6 5 M 10 2.5 L 10 5', menu: 'M 3 5 L 13 5 M 3 8 L 13 8 M 3 11 L 13 11', grip: 'M 6 4 L 6 4.2 M 10 4 L 10 4.2 M 6 8 L 6 8.2 M 10 8 L 10 8.2 M 6 12 L 6 12.2 M 10 12 L 10 12.2' };
+const ICONS = { chevron: 'M 4 6 L 8 10 L 12 6', right: 'M 6 4 L 10 8 L 6 12', left: 'M 10 4 L 6 8 L 10 12', check: 'M 3.5 8 L 6.5 11 L 12.5 5', x: 'M 4 4 L 12 12 M 12 4 L 4 12', alert: 'M 8 2.5 L 14 13 L 2 13 Z M 8 6.5 L 8 9.5 M 8 11.3 L 8 11.5', search: 'M 7 3 C 9.2 3 11 4.8 11 7 C 11 9.2 9.2 11 7 11 C 4.8 11 3 9.2 3 7 C 3 4.8 4.8 3 7 3 Z M 10 10 L 13 13', plus: 'M 8 3 L 8 13 M 3 8 L 13 8', info: 'M 8 7 L 8 11 M 8 5 L 8 5.2', about: 'M 8 2 C 11.3 2 14 4.7 14 8 C 14 11.3 11.3 14 8 14 C 4.7 14 2 11.3 2 8 C 2 4.7 4.7 2 8 2 Z M 8 7.5 L 8 11 M 8 5 L 8 5.2', calendar: 'M 3 4 L 13 4 L 13 13 L 3 13 Z M 3 7 L 13 7 M 6 2.5 L 6 5 M 10 2.5 L 10 5', menu: 'M 3 5 L 13 5 M 3 8 L 13 8 M 3 11 L 13 11', grip: 'M 6 4 L 6 4.2 M 10 4 L 10 4.2 M 6 8 L 6 8.2 M 10 8 L 10 8.2 M 6 12 L 6 12.2 M 10 12 L 10 12.2' };
 function icon(name, colorCss = 'color-text-secondary', size = 16) {
   const f = figma.createFrame(); f.name = 'Icon/' + name; f.resize(16, 16); f.fills = []; f.clipsContent = false;
   const v = figma.createVector(); v.vectorPaths = [{ windingRule: 'NONE', data: ICONS[name] }];
@@ -272,18 +272,22 @@ export const RECIPES = {
   ],
   table: [
     "Table",
-    "Rows of records: a header, rows, and a selected row.",
+    "Rows of records: a header and rows, with or without a selected row.",
     String.raw`
-    const c = comp('Table', 'VERTICAL', 0); width(c, 520); fill(c, 'card-background'); stroke(c, 'table-row-border'); radius(c, 'radius-surface', 8); c.clipsContent = true;
+    const comps = [];
+    for (const selection of ['One row', 'None']) {
+    const c = comp('Selection=' + selection, 'VERTICAL', 0); width(c, 520); fill(c, 'card-background'); stroke(c, 'table-row-border'); radius(c, 'radius-surface', 8); c.clipsContent = true;
     const rows = [['Name', 'Status', 'Updated'], ['Row one', 'Open', '09:41'], ['Row two', 'Closed', '08:15'], ['Row three', 'Open', 'Yesterday']];
     for (const [i, r] of rows.entries()) {
-      const rw = row(i ? (i === 2 ? 'Row, selected' : 'Row') : 'Header', 0); c.appendChild(rw); stretch(rw); rw.counterAxisSizingMode = 'FIXED'; num(rw, 'height', 'table-row-height', 32);
-      fill(rw, i === 0 ? 'table-header-background' : i === 2 ? 'table-row-selected' : null);
+      const selected = i === 2 && selection === 'One row';
+      const rw = row(i ? (selected ? 'Row, selected' : 'Row') : 'Header', 0); c.appendChild(rw); stretch(rw); rw.counterAxisSizingMode = 'FIXED'; num(rw, 'height', 'table-row-height', 32);
+      fill(rw, i === 0 ? 'table-header-background' : selected ? 'table-row-selected' : null);
       if (i < rows.length - 1 && K('table-row-border')) { rw.strokes = [paint('table-row-border')]; rw.strokeTopWeight = 0; rw.strokeLeftWeight = 0; rw.strokeRightWeight = 0; rw.strokeBottomWeight = 1; }
       for (const cell of r) { const f = row('Cell', 0); rw.appendChild(f); f.layoutGrow = 1; num(f, 'paddingLeft', 'table-cell-padding-x', 12); num(f, 'paddingRight', 'table-cell-padding-x', 12);
         f.appendChild(await lbl(cell, i ? 'data' : 'label', i ? 'color-text-primary' : 'color-text-secondary', 'table-font-size')); }
     }
-    return c;`,
+    comps.push(c); }
+    return asSet(comps, 'Table', 2, 'Reads table-* variables.');`,
   ],
   "data-table": [
     "Data table",
@@ -323,13 +327,33 @@ export const RECIPES = {
   ],
   badge: [
     "Badge",
-    "A status at a glance. One tone per meaning.",
+    "A status at a glance. One tone per meaning, an icon and a word.",
     String.raw`
+    // The icons the slot can take. Each draws one layer named Stroke, so a swap keeps the tone's color.
+    const icons = {};
+    const shelf = row('Badge icons', 12);
+    for (const name of ['info', 'check', 'alert', 'x']) {
+      const c = figma.createComponent(); c.name = 'Badge icon/' + name; c.resize(12, 12); c.fills = []; c.clipsContent = false;
+      const f = icon(name === 'info' ? 'about' : name, 'color-text-secondary', 12); const v = f.children[0]; v.name = 'Stroke'; c.appendChild(v); f.remove();
+      v.x = (12 - v.width) / 2; v.y = (12 - v.height) / 2; v.constraints = { horizontal: 'SCALE', vertical: 'SCALE' };
+      shelf.appendChild(c); icons[name] = c;
+    }
     const comps = [];
+    const slots = [];
     for (const tone of ['neutral', 'info', 'success', 'warning', 'danger']) { if (!K('badge-' + tone + '-background')) continue;
       const c = comp('Tone=' + tone[0].toUpperCase() + tone.slice(1), 'HORIZONTAL', 4); num(c, 'paddingLeft', 'badge-padding-x', 8); num(c, 'paddingRight', 'badge-padding-x', 8); c.paddingTop = 2; c.paddingBottom = 2; radius(c, 'badge-radius', 4);
-      fill(c, 'badge-' + tone + '-background'); c.appendChild(await lbl(tone[0].toUpperCase() + tone.slice(1), 'caption', 'badge-' + tone + '-label', 'badge-font-size')); comps.push(c); }
-    return asSet(comps, 'Badge', 5, 'Reads badge-* variables.', 'Label');`,
+      fill(c, 'badge-' + tone + '-background');
+      const slot = icons.info.createInstance(); slot.name = 'Icon'; c.appendChild(slot); slots.push([slot, tone]);
+      c.appendChild(await lbl(tone[0].toUpperCase() + tone.slice(1), 'caption', 'badge-' + tone + '-label', 'badge-font-size')); comps.push(c); }
+    const set = asSet(comps, 'Badge', 5, 'Reads badge-* variables. Swap Icon for the one that fits the status.', 'Label');
+    const swap = set.addComponentProperty('Icon', 'INSTANCE_SWAP', icons.info.id);
+    const show = set.addComponentProperty('Show icon', 'BOOLEAN', true);
+    for (const [slot, tone] of slots) {
+      slot.componentPropertyReferences = { mainComponent: swap, visible: show };
+      const stroke = slot.findOne((n) => n.name === 'Stroke');
+      if (stroke && K('badge-' + tone + '-label')) stroke.strokes = [paint('badge-' + tone + '-label')];
+    }
+    const both = col('Badge', 24); put(both, set, shelf); return both;`,
   ],
   avatar: [
     "Avatar",

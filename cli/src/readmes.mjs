@@ -22,7 +22,7 @@ export function tokenReadmes(scheme) {
   return {
     "": `# Token source
 
-The DTCG token source of this design system. Edit a file here, then run \`npm run tokens\`. A value that \`overlay.json\` sets wins over the one here, and an edit here is not checked against the scheme's rules.
+The DTCG token source of this design system. Write changes in \`overlay.json\`, not here, then run \`npm run tokens\`. A value that \`overlay.json\` sets wins over the one here, and an edit here is not checked against the scheme's rules. In a project with a \`schemes/\` folder, edit there: the build writes these files.
 
 | Folder | What it holds | Ships as CSS variables |
 | --- | --- | --- |

@@ -143,7 +143,11 @@
             "compact-control",
             "large-control",
             "hit-area"
-          ]
+          ],
+          "sets": {
+            "size.default": 32
+          },
+          "why": "A pointer is precise, and 32px keeps rows tight. It passes the 24px minimum target size in WCAG 2.2."
         },
         {
           "id": "touch",
@@ -153,7 +157,11 @@
             "compact-control",
             "large-control",
             "hit-area"
-          ]
+          ],
+          "sets": {
+            "size.default": 44
+          },
+          "why": "WCAG 2.2 gives 44px as the enhanced size for a target, so a finger can hit it."
         },
         {
           "id": "large",
@@ -163,7 +171,11 @@
             "compact-control",
             "large-control",
             "hit-area"
-          ]
+          ],
+          "sets": {
+            "size.default": 52
+          },
+          "why": "A larger target than touch, for people who need more room to hit it."
         }
       ]
     },

@@ -93,6 +93,7 @@ step("Pack the CLI", () => {
     "assets/schemes/dense-data/scheme.json",
     "assets/schemes/dense-data/scopes/color.json",
     "assets/schema/overlay.schema.json",
+    "assets/schema/grammar.schema.json",
     "src/package-folder.mjs",
     "assets/tokens/index.json",
     "assets/ui/components/button.tsx",

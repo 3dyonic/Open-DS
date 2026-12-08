@@ -309,6 +309,29 @@ export default function InstallPage() {
             <Command label="when" code={'npx open-ds when dense-data "a number in a table"'} />
             <Command label="add" code="npx open-ds add tooltip" />
           </Step>
+          <Step n={6} title="Make it yours">
+            <p className="text-[15px] text-body">
+              In a project from step 3, write your changes in {code("overlay.json")}, each with a
+              why and a because. Then rebuild. The code, Storybook and docs follow.
+            </p>
+            <Command label="rebuild" code="npm run tokens" />
+            <p className="text-[15px] text-body">
+              Does {code("overlay.json")} not hold your change, such as a new radius or a new brand?
+              Give the project its own scheme. It starts as a copy, not empty, and you edit it in
+              the {code("schemes")} folder. {code("upgrade")} and {code("export")} do not move such
+              a project.
+            </p>
+            <Command
+              label="own scheme"
+              code="npx open-ds scheme new my-scheme --from dense-data --overlay overlay.json"
+            />
+            <p className="text-[15px] text-body">
+              For Figma, make the kit of your project. Import{" "}
+              {code("figma-kit/plugin/manifest.json")} in Figma as a development plugin, then run
+              “Generate new kit”.
+            </p>
+            <Command label="figma kit" code="npx open-ds kit" />
+          </Step>
         </ol>
       </section>
 

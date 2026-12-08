@@ -128,12 +128,20 @@
         {
           "id": "fine",
           "label": "Small steps, on a 4px grid",
-          "creates": []
+          "creates": [],
+          "sets": {
+            "space.base": 4
+          },
+          "why": "Small steps separate things on dense screens without wasting room."
         },
         {
           "id": "coarse",
           "label": "Big, even steps",
-          "creates": []
+          "creates": [],
+          "sets": {
+            "space.base": 8
+          },
+          "why": "Big steps give fewer options, so pages keep one rhythm."
         }
       ]
     },

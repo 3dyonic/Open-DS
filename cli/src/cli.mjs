@@ -14,7 +14,7 @@ import { build } from "./build.mjs";
 import { traceScheme, traceText, traceToken, untraced, weakReasons } from "./trace.mjs";
 import { baseCss, componentsFor, packagesFor, withImports } from "./components.mjs";
 import { createFromFolder, createProject } from "./create.mjs";
-import { buildProject, isOverlayProject, PROJECT_FILES, projectScheme } from "./project.mjs";
+import { buildProject, isOverlayProject, PROJECT_FILES, projectScheme, projectValues } from "./project.mjs";
 import { compositeComponents, compositePackages, docSiteFiles } from "./doc-site.mjs";
 import { docsLlms, docsPages } from "./docs.mjs";
 import {
@@ -73,6 +73,9 @@ const HELP = `open-ds: deploy an Open DS scheme as a full design system.
                                        write build/scheme.json and open-ds.lock, write the docs pages and
                                        agent files again (a file you edited stays), and list what the
                                        changed answers ask you to review; --strict exits 1 while any item is open
+  open-ds scheme new <id> --from <scheme> [--overlay <file>] [--dir .]
+                                       in a project: write your own scheme and grammar into schemes/, from a
+                                       shipped scheme; build and edit them there
   open-ds upgrade [--dir .] [--keep <id>|all] [--take <id>|all] [--accept] [--from-package <version>]
                                        in a project: move the source to the installed version; compare the
                                        old source, the new source and overlay.json; ask on a conflict; run
@@ -106,6 +109,9 @@ const HELP = `open-ds: deploy an Open DS scheme as a full design system.
   open-ds export [<scheme>] [--dir .] --out <folder>
                                        write a package folder: manifest.json, overlay.json, open-ds.lock
                                        and build/scheme.json; from a project, or from a scheme as it ships
+  open-ds kit [--dir .] [--out <folder>]
+                                       build a project's tokens and write its Figma kit, as a
+                                       development plugin and as scripts, to <dir>/figma-kit
   open-ds init <scheme> [--dir .] [--brand <id>] [--docs]
                                        copy tokens, components, AGENTS.md and the agent skill;
                                        --docs also writes the design system's docs pages to docs/
@@ -361,13 +367,33 @@ function schemeOf(id, dir = process.cwd()) {
   return scheme;
 }
 
+/** How to close an item without changing its value. */
+const KEEP = 'keep it with a reason in "reviewed": { "id": "…", "why": "…", "because": ["<question id>"] }';
+
 /** The open review items, grouped by answer. */
+const shown = (v) => (typeof v === "object" ? JSON.stringify(v) : v);
+const printValues = (values) => {
+  for (const v of values) console.log(`  ${v.path}  ${shown(v.from)} → ${shown(v.to)}`);
+};
+
 function printReview(review) {
+  if (review.values.length) {
+    console.log(`The overlay changes ${review.values.length} values:`);
+    printValues(review.values);
+  }
+  if (review.broken?.length) {
+    console.log(`! The overlay leaves ${review.broken.length} measured rules not holding:`);
+    for (const b of review.broken) console.log(`  ${b}`);
+  }
   for (const group of review.groups) {
     const open = group.items.filter((i) => i.open);
     if (!open.length) continue;
     console.log(`${group.answer}${group.to ? `: ${group.from} → ${group.to}` : ""} (${open.length} open)`);
-    for (const i of open) console.log(`  ${i.id}  ${i.what}`);
+    for (const i of open) console.log(`  ${i.id}  ${i.what}${i.noReason ? " (listed in reviewed with no reason)" : ""}`);
+  }
+  if (review.unmoved) {
+    console.log(`! ${review.unmoved.answers.join(", ")} changed, and no value or rule moved.`);
+    if (review.unmoved.kept.length) console.log(`  These kept items still have a why for the old answer: ${review.unmoved.kept.join(", ")}.`);
   }
 }
 
@@ -384,6 +410,7 @@ function printTokens(r) {
 }
 
 export function printUpgrade(r) {
+  if (r.status === "own") return console.log(`This project has its own scheme (${r.scheme}) in schemes/. There is no shipped source to move.`);
   if (r.status === "current") {
     console.log(`The source is current (${r.to}). Nothing to upgrade.`);
     if (r.olderTokens !== undefined) console.log(olderTokens(r.olderTokens));
@@ -423,7 +450,7 @@ export function printUpgrade(r) {
   printReview(r.build.review);
   console.log(
     r.build.review.open
-      ? `${r.build.review.open} review items are open. Edit each in ${PROJECT_FILES.overlay}, or add its id to "reviewed".`
+      ? `${r.build.review.open} review items are open. Edit each in ${PROJECT_FILES.overlay}, or ${KEEP}.`
       : "No review items are open.",
   );
 }
@@ -472,15 +499,16 @@ export async function run(argv) {
       const blocked = args.includes("--strict") && r.ok && r.review.open > 0;
       out({ ok: r.ok && !blocked, problems: r.problems, results: r.results, review: r.review, written: r.written, warnings: r.warnings, stale: r.stale ?? [] }, () => {
         for (const f of findings.slice(0, 20)) console.log(`✗ ${f}`);
-        if (!r.ok) return console.log(`${findings.length} problems; nothing written. Fix ${PROJECT_FILES.overlay}, then run: open-ds build`);
+        if (!r.ok) return console.log(`${findings.length} problems; nothing written. Fix ${r.review?.added ? "the files named above" : PROJECT_FILES.overlay}, then run: open-ds build`);
         console.log(`Built ${PROJECT_FILES.built} (${r.scheme.id}) and ${PROJECT_FILES.lock}.`);
+        if (r.review.added?.length) console.log(`Added by this scheme:\n${r.review.added.map((a) => `  ${a}`).join("\n")}`);
         const pages = r.written.filter((f) => !f.startsWith("build/") && f !== PROJECT_FILES.lock);
         if (pages.length) console.log(`Wrote ${pages.length} docs and agent files again from the scheme.`);
         for (const w of r.warnings) console.log(`! ${w}`);
         printReview(r.review);
         console.log(
           r.review.open
-            ? `${r.review.open} review items are open. Edit each in ${PROJECT_FILES.overlay}, or add its id to "reviewed".${blocked ? " --strict: exit 1." : ""}`
+            ? `${r.review.open} review items are open. Edit each in ${PROJECT_FILES.overlay}, or ${KEEP}.${blocked ? " --strict: exit 1." : ""}`
             : "No review items are open.",
         );
       });
@@ -497,6 +525,33 @@ export async function run(argv) {
       );
       return 0;
     }
+    if (cmd === "kit") {
+      const { writeProjectKit } = await import("./figma-kit.mjs");
+      const kit = writeProjectKit(resolve(flag(args, "--dir", ".")), flag(args, "--out", undefined));
+      out(kit, () => {
+        console.log(`Wrote the Figma kit of ${kit.name}, built from ${kit.id} (sha256 ${kit.hash.slice(0, 12)}): ${kit.variables} variables in ${kit.modes.join(", ")}, ${kit.textStyles} text styles.`);
+        console.log(`In Figma: open a new file, then Plugins, Development, Import plugin from manifest: ${join(kit.plugin, "manifest.json")}. Then run "Generate new kit".`);
+      });
+      return 0;
+    }
+    if (cmd === "scheme") {
+      const [verb, id] = args;
+      const from = flag(args, "--from", undefined);
+      if (verb !== "new" || !id || id.startsWith("--") || !from)
+        throw new Error("Usage: open-ds scheme new <id> --from <scheme> [--overlay <file>] [--dir .]");
+      const { newScheme } = await import("./own-scheme.mjs");
+      const dir = resolve(flag(args, "--dir", "."));
+      const made = newScheme(dir, id, { from, overlayPath: flag(args, "--overlay", undefined) });
+      const built = buildProject(dir);
+      const findings = [...built.problems, ...built.results.flatMap((x) => x.findings)];
+      out({ ...made, ok: built.ok, findings }, () => {
+        console.log(`Wrote your scheme ${id} (from ${from}) into schemes/. schemes/README.md says where to edit.`);
+        if (made.kept.length) console.log(`These values set by hand stay in overlay.json: ${made.kept.join(", ")}.`);
+        for (const f of findings.slice(0, 20)) console.log(`✗ ${f}`);
+        console.log(built.ok ? "It builds. Run: npm run tokens" : "It does not build yet. Fix the problems above, then run: open-ds build");
+      });
+      return built.ok ? 0 : 1;
+    }
     if (cmd === "upgrade") {
       const { upgradeProject } = await import("./upgrade.mjs");
       const choices = (name) => args.flatMap((a, i) => (a === name && args[i + 1] ? [args[i + 1]] : []));
@@ -510,7 +565,7 @@ export async function run(argv) {
         fromPackage: flag(args, "--from-package", undefined),
       });
       out(r, () => printUpgrade(r));
-      return ["upgraded", "current", "tokens"].includes(r.status) ? 0 : 1;
+      return ["upgraded", "current", "tokens", "own"].includes(r.status) ? 0 : 1;
     }
     if (cmd === "build") {
       const dir = resolve(flag(args, "--out", "build/schemes"));
@@ -948,12 +1003,18 @@ export async function run(argv) {
             "change needs <question-id> <option>, or --token <path> <value>.",
           );
         const plan = tools.planChange(s, g, change);
+        // In a project the values come from the source and the overlay, not from the built scheme.
+        if (id === "." && plan.kind === "answer") plan.values = projectValues(process.cwd(), change);
         out(plan, () => {
           console.log(
             plan.kind === "answer"
               ? `${plan.text} ${plan.from?.label} → ${plan.to.label}`
               : `${plan.token}: ${plan.from} → ${plan.to}`,
           );
+          if (plan.values?.length) {
+            console.log(`In a project, this answer moves ${plan.values.length} values:`);
+            printValues(plan.values);
+          }
           for (const e of plan.edits) console.log(`  - ${e}`);
           if (plan.kind === "token")
             console.log(

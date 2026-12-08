@@ -94,7 +94,7 @@ function task(name, scheme, g, roots) {
   if (name === "change")
     return {
       ...base,
-      read: "Change an answer in the scheme JSON, with its why and because. Then rebuild the tokens.",
+      read: "In a project that `create` made, write each change in overlay.json with its why and because, then run `npm run tokens`. Do not edit build/scheme.json. When overlay.json cannot hold a change, edit in schemes/. No schemes/ folder yet: run `npx open-ds scheme new <id> --from <the project's scheme> --overlay overlay.json`, which copies that scheme. For Figma, run `npx open-ds kit`. An app set up with `init` has no overlay.json: to change its system, make a project with `create`.",
       how_to_read: g.ai?.how_to_read,
       answers: scheme.answers,
     };

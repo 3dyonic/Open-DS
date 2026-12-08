@@ -112,7 +112,7 @@ export const uiComponents = (): string[] =>
     .map((f) => f.replace(/\.tsx$/, ""));
 
 export const scheme = (id: string): Scheme =>
-  withTypeAndSpace(withGenerated(storedScheme(id, roots))) as Scheme;
+  withTypeAndSpace(withGenerated(storedScheme(id, roots)), loadGrammar(roots)) as Scheme;
 
 export const schemes = (): Scheme[] => schemeIds().map(scheme);
 

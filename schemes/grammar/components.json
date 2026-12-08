@@ -10801,7 +10801,7 @@
                           "t": "text",
                           "sample": "metrics.2.label",
                           "size": "component.accordion.trigger.font-size",
-                          "color": "component.accordion.trigger.label",
+                          "color": "component.accordion.trigger.disabled.label",
                           "weight": "component.accordion.trigger.font-weight"
                         },
                         {
@@ -10809,10 +10809,9 @@
                           "name": "Chevron",
                           "icon": "chevron-down",
                           "size": "component.accordion.icon.size",
-                          "color": "component.accordion.icon"
+                          "color": "component.accordion.trigger.disabled.label"
                         }
                       ],
-                      "opacity": "component.accordion.trigger.disabled.label",
                       "n": 7
                     }
                   ]
@@ -14205,7 +14204,6 @@
                           "h": 32,
                           "justify": "center",
                           "radius": "component.calendar.radius",
-                          "opacity": "component.calendar.day.disabled.label",
                           "children": [
                             {
                               "t": "text",
@@ -14213,7 +14211,7 @@
                               "fixed": "The calendar writes the month, weekdays and day numbers from a date; Storybook passes a date, not text.",
                               "size": "component.calendar.font-size",
                               "weight": "component.calendar.font-weight-2",
-                              "color": "component.calendar.label",
+                              "color": "component.calendar.day.disabled.label",
                               "align": "center"
                             }
                           ]
@@ -14225,7 +14223,6 @@
                           "h": 32,
                           "justify": "center",
                           "radius": "component.calendar.radius",
-                          "opacity": "component.calendar.day.disabled.label",
                           "children": [
                             {
                               "t": "text",
@@ -14233,7 +14230,7 @@
                               "fixed": "The calendar writes the month, weekdays and day numbers from a date; Storybook passes a date, not text.",
                               "size": "component.calendar.font-size",
                               "weight": "component.calendar.font-weight-2",
-                              "color": "component.calendar.label",
+                              "color": "component.calendar.day.disabled.label",
                               "align": "center"
                             }
                           ],
@@ -14246,7 +14243,6 @@
                           "h": 32,
                           "justify": "center",
                           "radius": "component.calendar.radius",
-                          "opacity": "component.calendar.day.disabled.label",
                           "children": [
                             {
                               "t": "text",
@@ -14254,7 +14250,7 @@
                               "fixed": "The calendar writes the month, weekdays and day numbers from a date; Storybook passes a date, not text.",
                               "size": "component.calendar.font-size",
                               "weight": "component.calendar.font-weight-2",
-                              "color": "component.calendar.label",
+                              "color": "component.calendar.day.disabled.label",
                               "align": "center"
                             }
                           ]
@@ -14266,7 +14262,6 @@
                           "h": 32,
                           "justify": "center",
                           "radius": "component.calendar.radius",
-                          "opacity": "component.calendar.day.disabled.label",
                           "children": [
                             {
                               "t": "text",
@@ -14274,7 +14269,7 @@
                               "fixed": "The calendar writes the month, weekdays and day numbers from a date; Storybook passes a date, not text.",
                               "size": "component.calendar.font-size",
                               "weight": "component.calendar.font-weight-2",
-                              "color": "component.calendar.label",
+                              "color": "component.calendar.day.disabled.label",
                               "align": "center"
                             }
                           ]
@@ -16747,8 +16742,8 @@
                       "h": "component.checkbox.size",
                       "radius": "component.checkbox.radius",
                       "justify": "center",
-                      "fill": "component.checkbox.background",
-                      "stroke": "component.checkbox.border",
+                      "fill": "component.checkbox.disabled-background",
+                      "stroke": "component.checkbox.disabled-border",
                       "strokeW": "component.checkbox.border-width"
                     },
                     {
@@ -16761,7 +16756,6 @@
                       "lh": "component.label.line-height"
                     }
                   ],
-                  "opacity": "component.checkbox.disabled-background",
                   "n": 5,
                   "at": "right"
                 }
@@ -23823,9 +23817,9 @@
                       "name": "Checkbox",
                       "w": "component.checkbox.size",
                       "h": "component.checkbox.size",
-                      "radius": "component.control.radius",
-                      "fill": "component.control.checked",
-                      "stroke": "component.control.checked",
+                      "radius": "component.checkbox.radius",
+                      "fill": "component.checkbox.background.checked",
+                      "stroke": "component.checkbox.background.checked",
                       "strokeW": "component.checkbox.border-width",
                       "justify": "center",
                       "children": [
@@ -23833,7 +23827,7 @@
                           "t": "icon",
                           "icon": "check",
                           "size": 10,
-                          "color": "component.control.thumb"
+                          "color": "component.checkbox.indicator.icon"
                         }
                       ]
                     },
@@ -24811,13 +24805,13 @@
                       "padX": "component.bubble.body.padding-x",
                       "padY": "component.bubble.body.padding-y",
                       "radius": "component.bubble.body.radius",
-                      "fill": "component.bubble.them.background",
+                      "fill": "component.bubble.body.them.background",
                       "children": [
                         {
                           "t": "text",
                           "sample": "conversation.messages.mine!=true.0.text",
                           "size": "component.bubble.body.font-size",
-                          "color": "component.bubble.them.label"
+                          "color": "component.bubble.body.them.label"
                         }
                       ]
                     }
@@ -24837,13 +24831,13 @@
                       "padX": "component.bubble.body.padding-x",
                       "padY": "component.bubble.body.padding-y",
                       "radius": "component.bubble.body.radius",
-                      "fill": "component.bubble.me.background",
+                      "fill": "component.bubble.body.me.background",
                       "children": [
                         {
                           "t": "text",
                           "sample": "conversation.messages.mine=true.0.text",
                           "size": "component.bubble.body.font-size",
-                          "color": "component.bubble.me.label"
+                          "color": "component.bubble.body.me.label"
                         }
                       ]
                     }
@@ -24861,13 +24855,13 @@
                       "padX": "component.bubble.body.padding-x",
                       "padY": "component.bubble.body.padding-y",
                       "radius": "component.bubble.body.radius",
-                      "fill": "component.bubble.them.background",
+                      "fill": "component.bubble.body.them.background",
                       "children": [
                         {
                           "t": "text",
                           "sample": "conversation.messages.mine!=true.1.text",
                           "size": "component.bubble.body.font-size",
-                          "color": "component.bubble.them.label"
+                          "color": "component.bubble.body.them.label"
                         }
                       ]
                     }
@@ -25014,13 +25008,13 @@
                           "padX": "component.bubble.body.padding-x",
                           "padY": "component.bubble.body.padding-y",
                           "radius": "component.bubble.body.radius",
-                          "fill": "component.bubble.them.background",
+                          "fill": "component.bubble.body.them.background",
                           "children": [
                             {
                               "t": "text",
                               "sample": "conversation.messages.mine!=true.0.text",
                               "size": "component.bubble.body.font-size",
-                              "color": "component.bubble.them.label"
+                              "color": "component.bubble.body.them.label"
                             }
                           ]
                         }
@@ -25038,13 +25032,13 @@
                           "padX": "component.bubble.body.padding-x",
                           "padY": "component.bubble.body.padding-y",
                           "radius": "component.bubble.body.radius",
-                          "fill": "component.bubble.me.background",
+                          "fill": "component.bubble.body.me.background",
                           "children": [
                             {
                               "t": "text",
                               "sample": "conversation.messages.mine=true.0.text",
                               "size": "component.bubble.body.font-size",
-                              "color": "component.bubble.me.label"
+                              "color": "component.bubble.body.me.label"
                             }
                           ]
                         }
@@ -25062,13 +25056,13 @@
                           "padX": "component.bubble.body.padding-x",
                           "padY": "component.bubble.body.padding-y",
                           "radius": "component.bubble.body.radius",
-                          "fill": "component.bubble.them.background",
+                          "fill": "component.bubble.body.them.background",
                           "children": [
                             {
                               "t": "text",
                               "sample": "conversation.messages.mine!=true.1.text",
                               "size": "component.bubble.body.font-size",
-                              "color": "component.bubble.them.label"
+                              "color": "component.bubble.body.them.label"
                             }
                           ]
                         }
@@ -26918,10 +26912,11 @@
                       "w": "component.radio-group.item.icon-size",
                       "h": "component.radio-group.item.icon-size",
                       "radius": "component.radio-group.item.radius",
-                      "stroke": "component.radio-group.item.border",
+                      "stroke": "component.radio-group.item.disabled.border",
                       "strokeW": "component.radio-group.item.border-width",
                       "shadow": "component.radio-group.item.shadow",
-                      "justify": "center"
+                      "justify": "center",
+                      "fill": "component.radio-group.item.disabled.background"
                     },
                     {
                       "t": "text",
@@ -26933,7 +26928,6 @@
                       "lh": "component.label.line-height"
                     }
                   ],
-                  "opacity": "component.radio-group.item.disabled.background",
                   "n": 6,
                   "at": "right"
                 }
@@ -29787,16 +29781,15 @@
                                   "t": "icon",
                                   "icon": "archive",
                                   "size": "component.sidebar.menu-button.icon-size",
-                                  "color": "component.sidebar.label"
+                                  "color": "component.sidebar.menu-button.disabled.label"
                                 },
                                 {
                                   "t": "text",
                                   "sample": "metrics.3.label",
                                   "size": "component.sidebar.menu-button.font-size",
-                                  "color": "component.sidebar.label"
+                                  "color": "component.sidebar.menu-button.disabled.label"
                                 }
                               ],
-                              "opacity": "component.sidebar.menu-button.disabled.label",
                               "n": 7
                             }
                           ]
@@ -30158,7 +30151,7 @@
                               "abs": [0, 0],
                               "w": 84,
                               "h": 6,
-                              "fill": "component.slider.range.background"
+                              "fill": "component.slider.disabled.range"
                             }
                           ]
                         },
@@ -30168,8 +30161,8 @@
                           "w": "component.slider.thumb.icon-size",
                           "h": "component.slider.thumb.icon-size",
                           "radius": "component.slider.thumb.radius",
-                          "fill": "component.slider.thumb.background",
-                          "stroke": "component.slider.thumb.border",
+                          "fill": "component.slider.thumb.disabled.background",
+                          "stroke": "component.slider.thumb.disabled.border",
                           "strokeW": "component.slider.thumb.border-width",
                           "shadow": "component.slider.thumb.shadow",
                           "abs": [76, 0]
@@ -30177,7 +30170,6 @@
                       ]
                     }
                   ],
-                  "opacity": "component.slider.disabled.range",
                   "n": 5,
                   "at": "right"
                 }
@@ -30600,7 +30592,7 @@
                       "name": "Track",
                       "pad": "component.switch.thumb.offset",
                       "radius": "component.switch.radius",
-                      "fill": "component.switch.track.background",
+                      "fill": "component.switch.disabled-track",
                       "children": [
                         {
                           "t": "rect",
@@ -30640,7 +30632,6 @@
                       "lh": "component.label.line-height"
                     }
                   ],
-                  "opacity": "component.switch.disabled-track",
                   "n": 6,
                   "at": "right"
                 }

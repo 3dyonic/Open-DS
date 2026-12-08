@@ -942,7 +942,7 @@ export const CHECKS = {
           if (!s.answers.some((a) => a.question === q)) gaps.push(`${id}: the type scale follows ${q}, which is not an answer`);
         for (const role of Object.keys(type).filter((k) => !k.startsWith("$")))
           if (!(role in spec.steps)) gaps.push(`${id}: type.${role} has no step on the scale`);
-        const own = generatedProblems(s, c.storedScheme(id)).filter((p) => /: (type|font)\./.test(p));
+        const own = generatedProblems(s, c.storedScheme(id), c.grammar()).filter((p) => /: (type|font)\./.test(p));
         gaps.push(...own);
         const px = sizes(spec);
         const lines = lineHeights(spec);
@@ -983,9 +983,9 @@ export const CHECKS = {
           continue;
         }
         gaps.push(
-          ...spaceProblems(space, { vocabulary: spacing?.use_cases, definition: answer("spacing.definition") }).map((p) => `${id}: ${p}`),
+          ...spaceProblems(space, { vocabulary: spacing?.use_cases, definition: answer("spacing.definition"), grammar: c.grammar() }).map((p) => `${id}: ${p}`),
           ...controlProblems(size).map((p) => `${id}: ${p}`),
-          ...generatedProblems(s, c.storedScheme(id)).filter((p) => /: (space|size)\./.test(p)),
+          ...generatedProblems(s, c.storedScheme(id), c.grammar()).filter((p) => /: (space|size)\./.test(p)),
         );
         for (const q of [...(space.follows ?? []), ...(size.follows ?? [])])
           if (!s.answers.some((a) => a.question === q)) gaps.push(`${id}: a record follows ${q}, which is not an answer`);
@@ -993,7 +993,7 @@ export const CHECKS = {
           for (const k of Object.keys(semantic.space[group] ?? {}).filter((k) => !k.startsWith("$")))
             if (!(`${group}.${k}` in space["use-cases"])) gaps.push(`${id}: space.${group}.${k} has no use case`);
         const want = {
-          ...Object.fromEntries(Object.entries(spaceValues(space, baseOf(answer("spacing.definition")))).map(([k, v]) => [`space.${k}`, v])),
+          ...Object.fromEntries(Object.entries(spaceValues(space, baseOf(c.grammar(), answer("spacing.definition")))).map(([k, v]) => [`space.${k}`, v])),
           ...Object.fromEntries(Object.entries(controlHeights(size)).map(([k, v]) => [`size.${k}`, v])),
         };
         for (const [name, value] of Object.entries(want)) {
@@ -1105,6 +1105,41 @@ export const CHECKS = {
         : ok(`${n} considerations met in words, across ${qs.length} question in ${SCHEMES.length} schemes`);
     },
   },
+  "disabled-reads-weaker": {
+    requires: ["schemes/grammar.json", "cli/src/ramps.mjs"],
+    run: async (c) => {
+      // Disabled text has to look unavailable: clearly weaker than secondary text, in every brand and
+      // mode. Its lowest contrast, 4.5:1, is held by cli/test/accepted-decisions.test.mjs.
+      const { contrast } = await import(pathToFileURL(c.p("cli/src/ramps.mjs")).href);
+      const at = (tree, path) => path.split(".").reduce((n, k) => n?.[k], tree)?.$value;
+      const gaps = [];
+      let n = 0;
+      for (const id of SCHEMES) {
+        const s = c.scheme(id);
+        for (const [brand, { theme }] of Object.entries(s.tokens.brands)) {
+          for (const mode of ["light", "dark"]) {
+            const hex = (path) => {
+              let v = at(theme[mode], path) ?? at(theme.base, path);
+              while (typeof v === "string" && v.startsWith("{")) {
+                const ref = v.slice(1, -1);
+                v = at(theme[mode], ref) ?? at(theme.base, ref) ?? at(s.tokens.primitive, ref);
+              }
+              return v;
+            };
+            const ground = hex("color.surface.default");
+            const off = contrast(hex("color.disabled.text"), ground);
+            const secondary = contrast(hex("color.text.secondary"), ground);
+            n++;
+            if (!(off <= secondary * 0.7))
+              gaps.push(`${id} ${brand} ${mode}: disabled ${off.toFixed(1)}:1, secondary ${secondary.toFixed(1)}:1`);
+          }
+        }
+      }
+      return gaps.length
+        ? bad(`${gaps.length}: ${gaps.slice(0, 6).join("; ")}`)
+        : ok(`disabled text is clearly weaker than secondary text in ${n} brand and mode pairs`);
+    },
+  },
   "anatomy-assets": {
     requires: ["schemes/grammar.json"],
     run: (c) => {
@@ -1133,6 +1168,28 @@ export const CHECKS = {
       return gaps.length
         ? bad(`${gaps.length}: ${gaps.slice(0, 6).join("; ")}`)
         : ok(`${n} anatomy images, each exported from a Figma frame, in ${SCHEMES.length} schemes`);
+    },
+  },
+  "anatomy-plugin-builds": {
+    requires: ["schemes/grammar.json", "scripts/anatomy-figma/build.mjs"],
+    run: async (c) => {
+      // The publish workflow builds the anatomy plugin before it makes the GitHub release. A token a
+      // drawing names that gives no value stops the release, so every drawing builds here first.
+      const { anatomySpec, drawable } = await import(pathToFileURL(c.p("scripts/anatomy-figma/build.mjs")).href);
+      const components = drawable();
+      const failed = new Map();
+      for (const component of components) {
+        for (const id of SCHEMES) {
+          try {
+            anatomySpec(component, id);
+          } catch (e) {
+            failed.set(e.message, [...(failed.get(e.message) ?? []), id]);
+          }
+        }
+      }
+      return failed.size
+        ? bad(`${failed.size}: ${[...failed].slice(0, 6).map(([m, ids]) => `${m} (${ids.join(", ")})`).join("; ")}`)
+        : ok(`${components.length} anatomy drawings build in all ${SCHEMES.length} schemes`);
     },
   },
   "anatomy-text-from-samples": {
