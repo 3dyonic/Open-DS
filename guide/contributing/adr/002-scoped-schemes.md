@@ -76,7 +76,7 @@ The scheme checks move from `harness/checks.mjs` into `cli/src`. The harness and
   "picks": [{ "brand": "default", "mode": "base", "token": "theme.radius.control", "value": "{radius.8}", "because": ["shape.values"], "why": "Rounder controls read as friendly." }],
   "usage": [{ "situation": "card", "use": "space.inset.container", "because": ["layout.q2"], "why": "…" }],
   "tokens": [{ "path": "component.button.radius", "value": "{radius.pill}", "because": ["shape.values"], "why": "…" }],
-  "reviewed": ["usage:hover-feedback"]
+  "reviewed": [{ "id": "usage:hover-feedback", "why": "…", "because": ["shape.values"] }]
 }
 ```
 
@@ -86,7 +86,7 @@ The scheme checks move from `harness/checks.mjs` into `cli/src`. The harness and
 
 ### 5. A changed answer opens a review
 
-Amended: four answers now move values (`typography.values`, `typography.count`, `accessibility.values` and `spacing.definition`). The numbers are in the grammar, on each option. No other answer moves a value by itself. The build runs `planChange` for each changed answer, shows each moved value and lists every rule, variant and token that cites it. Each item stays open until the user does one of two things:
+Amended: four answers now move values (`typography.values`, `typography.count`, `accessibility.values` and `spacing.definition`). The numbers are in the grammar, on each option. No other answer moves a value by itself. The build runs `planChange` for each changed answer, shows each moved value and lists every rule, variant and token that cites it. Amended: confirming an item now takes a reason and an answer it cites, kept in `reviewed`. Each item stays open until the user does one of two things:
 - edits it in the overlay;
 - confirms it, which adds it to `reviewed`.
 

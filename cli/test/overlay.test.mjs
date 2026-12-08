@@ -24,6 +24,8 @@ const rounderPick = {
   why: "Rounder controls.",
 };
 
+const kept = (id) => ({ id, why: "It still fits.", because: ["shape.values"] });
+
 test("an empty overlay joins to the source itself", () => {
   const overlay = emptyOverlay(source);
   assert.ok(validateOverlay(overlay), JSON.stringify(validateOverlay.errors));
@@ -77,9 +79,11 @@ test("a changed answer opens a review list; an edit or a confirm closes an item"
     applyOverlay(source, changed).tokens.brands.default.theme.base.radius.control.$value,
     source.tokens.brands.default.theme.base.radius.control.$value,
   );
-  const closed = reviewList(source, { ...changed, picks: [rounderPick], reviewed: ["usage:control-corner"] }, g);
+  const closed = reviewList(source, { ...changed, picks: [rounderPick], reviewed: [kept("usage:control-corner")] }, g);
   assert.equal(closed.open, ids.length - 2);
-  assert.equal(reviewList(source, { ...changed, reviewed: ids }, g).open, 0);
+  assert.equal(reviewList(source, { ...changed, reviewed: ids.map(kept) }, g).open, 0);
+  // An id with no reason closes nothing.
+  assert.equal(reviewList(source, { ...changed, reviewed: ids }, g).open, ids.length);
   // The same option as the source opens nothing.
   const same = source.answers.find((a) => a.question === "shape.values");
   assert.equal(reviewList(source, { ...emptyOverlay(source), answers: [{ ...same }] }, g).total, 0);

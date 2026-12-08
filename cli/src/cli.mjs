@@ -361,6 +361,9 @@ function schemeOf(id, dir = process.cwd()) {
   return scheme;
 }
 
+/** How to close an item without changing its value. */
+const KEEP = 'keep it with a reason in "reviewed": { "id": "…", "why": "…", "because": ["<question id>"] }';
+
 /** The open review items, grouped by answer. */
 const shown = (v) => (typeof v === "object" ? JSON.stringify(v) : v);
 const printValues = (values) => {
@@ -380,7 +383,11 @@ function printReview(review) {
     const open = group.items.filter((i) => i.open);
     if (!open.length) continue;
     console.log(`${group.answer}${group.to ? `: ${group.from} → ${group.to}` : ""} (${open.length} open)`);
-    for (const i of open) console.log(`  ${i.id}  ${i.what}`);
+    for (const i of open) console.log(`  ${i.id}  ${i.what}${i.noReason ? " (listed in reviewed with no reason)" : ""}`);
+  }
+  if (review.unmoved) {
+    console.log(`! ${review.unmoved.answers.join(", ")} changed, and no value or rule moved.`);
+    if (review.unmoved.kept.length) console.log(`  These kept items still have a why for the old answer: ${review.unmoved.kept.join(", ")}.`);
   }
 }
 
@@ -436,7 +443,7 @@ export function printUpgrade(r) {
   printReview(r.build.review);
   console.log(
     r.build.review.open
-      ? `${r.build.review.open} review items are open. Edit each in ${PROJECT_FILES.overlay}, or add its id to "reviewed".`
+      ? `${r.build.review.open} review items are open. Edit each in ${PROJECT_FILES.overlay}, or ${KEEP}.`
       : "No review items are open.",
   );
 }
@@ -493,7 +500,7 @@ export async function run(argv) {
         printReview(r.review);
         console.log(
           r.review.open
-            ? `${r.review.open} review items are open. Edit each in ${PROJECT_FILES.overlay}, or add its id to "reviewed".${blocked ? " --strict: exit 1." : ""}`
+            ? `${r.review.open} review items are open. Edit each in ${PROJECT_FILES.overlay}, or ${KEEP}.${blocked ? " --strict: exit 1." : ""}`
             : "No review items are open.",
         );
       });
