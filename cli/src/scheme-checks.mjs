@@ -125,6 +125,15 @@ export function measurePairs(scheme, pairsOf) {
   return { pairs, failing };
 }
 
+/** The contrast pairs that can be measured in one brand and mode, as "<key> on <fill>". A color that is not #RRGGBB cannot. */
+export function measurable(scheme, g, brand, mode) {
+  const all = flatten(themeTokens({ id: scheme.id, tokens: scheme.tokens }, brand, mode));
+  const hex = (p) => /^#[0-9a-f]{6}$/i.test(String(resolve(all, p).value ?? ""));
+  return pairsIn(g, scheme, brand, mode)
+    .filter((p) => hex(p.key) && hex(p.on))
+    .map((p) => `${p.key} on ${p.on}`);
+}
+
 /**
  * Each contrast pair the grammar names keeps its ratio in every brand and mode. A pair on a fill
  * that waits for a recorded fix goes in waiting, not in gaps. { pairs, gaps, waiting }

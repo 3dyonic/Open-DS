@@ -51,6 +51,7 @@ const TOOLS = [
   "plan_change",
   "plan_create",
   "plan_init",
+  "plan_scheme_new",
   "what_moves",
   "when_to_use",
   "why",
