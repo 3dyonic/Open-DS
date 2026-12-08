@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CARRIED_WHY, ENTRY_KINDS, MODES, emptyOverlay, entryKey, sourceValue } from "./overlay.mjs";
+import { CARRIED_WHY, ENTRY_KINDS, MODES, emptyOverlay, entryKey, keptEntries, sourceValue } from "./overlay.mjs";
 import { PROJECT_FILES, buildProject, json, packageInfo, readLock, scopeHashes, sha256 } from "./project.mjs";
 import { assetRoots, grammar, loadScheme, questions, schemeIds } from "./schemes.mjs";
 import { looksOlder, planTokenSource, writeTokenSource } from "./token-source.mjs";
@@ -59,14 +59,15 @@ export function migrateOverlay(overlay, migration) {
   next.usage = next.usage.map((u) =>
     cite({ ...u, situation: migration.situations?.[u.situation] ?? u.situation, use: token(u.use), ...(u.not && { not: token(u.not) }) }),
   );
-  next.reviewed = next.reviewed.map((id) => {
+  const reviewed = (id) => {
     const [kind, rest] = [id.slice(0, id.indexOf(":")), id.slice(id.indexOf(":") + 1)];
     if (kind === "answer") return `answer:${question(rest)}`;
     if (kind === "usage") return `usage:${migration.situations?.[rest] ?? rest}`;
     if (kind === "token") return `token:${tiered(rest)}`;
     if (kind === "pick") return `pick:${rest.replace(/^([^/]+\/[^/]+\/)(.+)$/, (_, head, p) => head + token(p))}`;
     return id;
-  });
+  };
+  next.reviewed = next.reviewed.map((r) => (typeof r === "string" ? reviewed(r) : cite({ ...r, id: reviewed(r.id) })));
   return next;
 }
 
@@ -294,7 +295,8 @@ export function upgradeProject(
   if (overlay.id && !accept) return { ...report, status: "opt-in" };
 
   const next = { ...compared.overlay, source: { scheme: newSource.id, version: newSource.version } };
-  const raised = [...(lock?.raised ?? []).filter((i) => !(next.reviewed ?? []).includes(i.id)), ...newQuestions(oldGrammar, g, newSource)];
+  const keptIds = new Set(keptEntries(next).map((r) => r.id));
+  const raised = [...(lock?.raised ?? []).filter((i) => !keptIds.has(i.id)), ...newQuestions(oldGrammar, g, newSource)];
   const unique = [...new Map(raised.map((i) => [i.id, i])).values()];
   // Read before anything is written, so a token file that is not JSON stops the upgrade whole.
   const tokens = planTokenSource(dir, { oldSource, newSource, oldGrammar, newGrammar: g, id: next.id ?? newSource.id });

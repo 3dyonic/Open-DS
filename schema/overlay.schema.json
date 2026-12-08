@@ -213,10 +213,42 @@
       "type": "array",
       "uniqueItems": true,
       "items": {
-        "type": "string",
-        "pattern": "^[a-z-]+:.+$"
+        "anyOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "why", "because"],
+            "description": "A review item the user keeps as it is, with the reason.",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z-]+:.+$",
+                "description": "The review item's id, such as usage:hover-feedback."
+              },
+              "why": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Why the item stays as it is. It becomes the item's why in the built scheme."
+              },
+              "because": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9-]+\\.[a-z0-9.-]+$"
+                },
+                "description": "The question ids the reason follows from. At least one; each must be a question the scheme answers."
+              }
+            }
+          },
+          {
+            "type": "string",
+            "pattern": "^[a-z-]+:.+$",
+            "description": "An id with no reason, from an older overlay. It closes nothing."
+          }
+        ]
       },
-      "description": "Review items the user confirmed as they are, by id, such as usage:hover-feedback."
+      "description": "Review items the user keeps as they are, each with a why and a because."
     }
   }
 }

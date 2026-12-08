@@ -31,6 +31,12 @@ export function emptyOverlay(source) {
   };
 }
 
+/** The reviewed items kept with a reason: { id, why, because }. A bare id is not kept: it closes nothing. */
+export const keptEntries = (overlay) => (overlay.reviewed ?? []).filter((r) => typeof r === "object");
+
+/** The id of a reviewed item in either form. */
+export const reviewedId = (r) => (typeof r === "string" ? r : r.id);
+
 /** The theme path of a pick: "theme.radius.control" is radius.control in the brand's theme. */
 const pickPath = (token) => token.replace(/^theme\./, "");
 
@@ -100,6 +106,9 @@ export function overlayProblems(source, overlay, g) {
     for (const e of overlay[kind] ?? [])
       for (const b of e.because ?? [])
         if (!answered.has(b)) problems.push(`${entryKey[kind](e)} cites ${b}, which this scheme does not answer.`);
+  for (const r of keptEntries(overlay))
+    for (const b of r.because)
+      if (!answered.has(b)) problems.push(`reviewed: ${r.id} cites ${b}, which this scheme does not answer.`);
   return problems;
 }
 
@@ -147,6 +156,25 @@ const setToken = (node, entry) => {
 };
 
 /**
+ * Give a kept item its new reason, and leave its value. An answer keeps its own because: there it names the
+ * answers it follows from. An id the scheme has no item for changes nothing.
+ */
+function keepReason(scheme, { id, why, because }) {
+  const [kind, rest] = [id.slice(0, id.indexOf(":")), id.slice(id.indexOf(":") + 1)];
+  const parts = rest.split("/");
+  const reason = (node) => node && Object.assign(node, { why, because });
+  if (kind === "answer") {
+    const answer = scheme.answers.find((a) => a.question === rest);
+    if (answer) answer.why = why;
+  } else if (kind === "usage") reason(scheme.usage.find((u) => u.situation === rest));
+  else if (kind === "variant") reason(scheme.inventory?.in?.find((c) => c.id === parts[0])?.variants?.[parts[1]]?.[parts[2]]);
+  else if (kind === "pick" || kind === "token") {
+    const node = kind === "token" ? tokenAt(scheme.tokens, rest) : tokenAt(scheme.tokens.brands[parts[0]]?.theme?.[parts[1]] ?? {}, parts[2] ?? "");
+    if (node) node.$extensions = { ...node.$extensions, "open-ds": { ...node.$extensions?.["open-ds"], why, because } };
+  }
+}
+
+/**
  * The scheme a source and an overlay make: each overlay entry replaces the source's value at its key, and
  * the last entry for a key wins. With an empty overlay, the result equals the source. An overlay with its
  * own id makes a new scheme that keeps the source as a link (ADR-002 section 9).
@@ -166,6 +194,8 @@ export function applyOverlay(source, overlay, g) {
   if (g) scheme = withAnswerValues(source, scheme, g);
   for (const u of overlay.usage ?? []) {
     const at = scheme.usage.find((x) => x.situation === u.situation);
+    // The source's example shows the source's rule, so a changed rule with no example has none.
+    if (at && u.example === undefined) delete at.example;
     if (at) Object.assign(at, u);
     else scheme.usage.push({ ...u });
   }
@@ -175,6 +205,10 @@ export function applyOverlay(source, overlay, g) {
     // A gap, size or line the entry names may need an option the scheme does not have yet.
     if (t.path.startsWith("semantic.")) addOption(scheme.tokens, t.value);
   }
+  // A kept item takes its new reason. An entry the user wrote for the same item wins; an entry an upgrade
+  // carried over has no real why yet, so the kept reason is it.
+  const written = new Set(ENTRY_KINDS.flatMap((kind) => (overlay[kind] ?? []).filter((e) => e.why !== CARRIED_WHY).map((e) => entryKey[kind](e))));
+  for (const r of keptEntries(overlay)) if (!written.has(r.id)) keepReason(scheme, r);
   return scheme;
 }
 
@@ -192,16 +226,44 @@ function citing(source, moved) {
 }
 
 /**
+ * null, or what to warn about when answers changed and no value or rule moved: { answers, kept }. kept are
+ * the reviewed items whose why still speaks of an old option. A bare id has the source's why, written for
+ * the old option; a reason speaks of it when it names that option.
+ */
+function unmoved(source, overlay, g, values, groups) {
+  const changed = groups.filter((group) => group.to !== undefined);
+  const ruleMoved = (overlay.usage ?? []).some((u) => {
+    const was = source.usage.find((x) => x.situation === u.situation);
+    // The built rule keeps what the entry leaves out, so compare that one.
+    return !was || was.use !== u.use || was.not !== (u.not ?? was.not);
+  });
+  if (!changed.length || values.length || ruleMoved) return null;
+  const old = changed.flatMap((group) => {
+    const option = questions(g)[group.answer]?.options.find((o) => o.id === group.from);
+    return option ? [option.id, option.label] : [];
+  });
+  const names = (why) => old.some((word) => new RegExp(`(?<![\\w-])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`, "i").test(why));
+  const listed = new Set(changed.flatMap((group) => group.items.map((i) => i.id)));
+  // An item the overlay edits has the entry's why, not the old one.
+  const edited = new Set(ENTRY_KINDS.flatMap((kind) => (overlay[kind] ?? []).map((e) => entryKey[kind](e))));
+  const kept = (overlay.reviewed ?? [])
+    .filter((r) => listed.has(reviewedId(r)) && !edited.has(reviewedId(r)) && (typeof r === "string" || names(r.why)))
+    .map(reviewedId);
+  return { answers: changed.map((group) => group.answer), kept };
+}
+
+/**
  * The review list (ADR-002 section 5). For each overlay answer that differs from the source, planChange
  * names what cites it: the answers that follow from it, the usage rules, the variants, and the picks and
- * tokens. Each item stays open until the overlay edits it or lists it in reviewed. raised holds items a
+ * tokens. Each item stays open until the overlay edits it or keeps it in reviewed with a reason. raised holds items a
  * tool put on the list, such as a new grammar question after an upgrade. Entries an upgrade carried over
  * stay open until the user confirms them. Grouped by answer.
  * values are what the whole overlay changes, each once, with the value the project gets. None is open.
  * Returns { values: [{ path, from, to }], groups: [{ answer, from, to, items: [{ id, kind, what, open }] }], open, total }.
  */
 export function reviewList(source, overlay, g, raised = []) {
-  const reviewed = new Set(overlay.reviewed ?? []);
+  const reviewed = new Set(keptEntries(overlay).map((r) => r.id));
+  const bare = new Set((overlay.reviewed ?? []).filter((r) => typeof r === "string"));
   const edited = new Set(ENTRY_KINDS.flatMap((kind) => (overlay[kind] ?? []).map((e) => entryKey[kind](e))));
   const isOpen = (id) => !reviewed.has(id) && !edited.has(id);
   const values = movedValues(source, applyOverlay(source, overlay, g));
@@ -236,5 +298,6 @@ export function reviewList(source, overlay, g, raised = []) {
   if (carried.length) groups.push({ answer: "carried over", items: carried.map((i) => ({ ...i, open: !reviewed.has(i.id) })) });
   if (raised.length) groups.push({ answer: "raised by a tool", items: raised.map((i) => ({ ...i, open: isOpen(i.id) })) });
   const all = groups.flatMap((x) => x.items);
-  return { values, groups, open: all.filter((i) => i.open).length, total: all.length };
+  for (const i of all) if (i.open && bare.has(i.id)) i.noReason = true;
+  return { values, groups, unmoved: unmoved(source, overlay, g, values, groups), open: all.filter((i) => i.open).length, total: all.length };
 }
