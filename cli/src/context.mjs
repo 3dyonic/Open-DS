@@ -12,6 +12,7 @@ import {
   grammar,
   keyInfo,
   loadScheme,
+  schemeOf,
   schemeIds,
   valuesFor,
   when,
@@ -117,7 +118,7 @@ export function context(
   roots = assetRoots(),
   g = grammar(roots),
 ) {
-  const scheme = loadScheme(schemeId, roots);
+  const scheme = schemeOf(schemeId, roots);
   if (TASKS.includes(target)) return task(target, scheme, g, roots);
 
   const comp = g.components.find((c) => c.id === target);
