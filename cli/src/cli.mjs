@@ -14,7 +14,7 @@ import { build } from "./build.mjs";
 import { traceScheme, traceText, traceToken, untraced, weakReasons } from "./trace.mjs";
 import { baseCss, componentsFor, packagesFor, withImports } from "./components.mjs";
 import { createFromFolder, createProject } from "./create.mjs";
-import { buildProject, isOverlayProject, PROJECT_FILES, projectScheme, readLock } from "./project.mjs";
+import { buildProject, isOverlayProject, PROJECT_FILES, projectScheme } from "./project.mjs";
 import { compositeComponents, compositePackages, docSiteFiles } from "./doc-site.mjs";
 import { docsLlms, docsPages } from "./docs.mjs";
 import {
@@ -70,8 +70,9 @@ const HELP = `open-ds: deploy an Open DS scheme as a full design system.
                                        part or state, wrong or borrowed links, a semantic with two
                                        jobs, rules not written, picks with no reason (the gap ledger)
   open-ds build [--dir .] [--strict]  in a project: join the source and overlay.json, check the result,
-                                       write build/scheme.json and open-ds.lock, and list what the changed
-                                       answers ask you to review; --strict exits 1 while any item is open
+                                       write build/scheme.json and open-ds.lock, write the docs pages and
+                                       agent files again (a file you edited stays), and list what the
+                                       changed answers ask you to review; --strict exits 1 while any item is open
   open-ds upgrade [--dir .] [--keep <id>|all] [--take <id>|all] [--accept] [--from-package <version>]
                                        in a project: move the source to the installed version; compare the
                                        old source, the new source and overlay.json; ask on a conflict; run
@@ -393,6 +394,8 @@ function printUpgrade(r) {
     return console.log(`The upgraded scheme fails its checks; nothing written. Fix ${PROJECT_FILES.overlay} or decide the entries above, then run upgrade again.`);
   }
   console.log(`Wrote ${PROJECT_FILES.overlay}, ${PROJECT_FILES.built} and ${PROJECT_FILES.lock}.`);
+  const pages = r.build.written.filter((f) => !f.startsWith("build/") && f !== PROJECT_FILES.lock);
+  if (pages.length) console.log(`Wrote ${pages.length} docs and agent files again from the scheme.`);
   if (r.carried) console.log(`scheme.json stays for the files that still read it. Point them at ${PROJECT_FILES.built}, then delete it.`);
   for (const w of r.build.warnings) console.log(`! ${w}`);
   printReview(r.build.review);
@@ -445,10 +448,12 @@ export async function run(argv) {
       const r = buildProject(resolve(flag(args, "--dir", ".")));
       const findings = [...r.problems, ...r.results.flatMap((x) => x.findings)];
       const blocked = args.includes("--strict") && r.ok && r.review.open > 0;
-      out({ ok: r.ok && !blocked, problems: r.problems, results: r.results, review: r.review, written: r.written, warnings: r.warnings }, () => {
+      out({ ok: r.ok && !blocked, problems: r.problems, results: r.results, review: r.review, written: r.written, warnings: r.warnings, stale: r.stale ?? [] }, () => {
         for (const f of findings.slice(0, 20)) console.log(`✗ ${f}`);
         if (!r.ok) return console.log(`${findings.length} problems; nothing written. Fix ${PROJECT_FILES.overlay}, then run: open-ds build`);
         console.log(`Built ${PROJECT_FILES.built} (${r.scheme.id}) and ${PROJECT_FILES.lock}.`);
+        const pages = r.written.filter((f) => !f.startsWith("build/") && f !== PROJECT_FILES.lock);
+        if (pages.length) console.log(`Wrote ${pages.length} docs and agent files again from the scheme.`);
         for (const w of r.warnings) console.log(`! ${w}`);
         printReview(r.review);
         console.log(
@@ -609,7 +614,7 @@ export async function run(argv) {
         out(answer, () => printWhy(answer));
         return 0;
       }
-      const key = keyInfo(id === "." ? readLock(process.cwd()).chain[0].scheme : id, target);
+      const key = keyInfo(id === "." ? s : id, target);
       if (key) {
         out(key, () => {
           console.log(
@@ -736,9 +741,9 @@ export async function run(argv) {
     }
     if (cmd === "component") {
       const [id, comp] = args;
-      loadScheme(id ?? "");
+      const of = id === "." ? schemeOf(id) : (loadScheme(id ?? ""), id);
       const { componentGuide, componentText } = await import("./component.mjs");
-      const c = comp && componentGuide(id, comp);
+      const c = comp && componentGuide(of, comp);
       if (!c)
         throw new Error(
           `component needs a catalogue component id, for example: open-ds component ${id} button.`,
@@ -769,7 +774,7 @@ export async function run(argv) {
           dir,
           scheme,
           g,
-          brief.projectComponents(dir),
+          brief.contextComponents(dir),
         );
         out({ files }, () =>
           console.log(`Wrote ${files.length} files to context/.`),
@@ -781,7 +786,7 @@ export async function run(argv) {
         const text = brief.briefForFile(
           scheme,
           g,
-          brief.projectComponents(dir),
+          brief.contextComponents(dir),
           flag(args, "--file"),
         );
         out({ text }, () => process.stdout.write(text));
@@ -790,20 +795,21 @@ export async function run(argv) {
       const [id, target] = args.filter(
         (a, i) => !a.startsWith("--") && !args[i - 1]?.startsWith("--"),
       );
-      loadScheme(id ?? "");
+      // "." is the project's own scheme; a name is a shipped one.
+      const of = id === "." ? schemeOf(id) : (loadScheme(id ?? ""), id);
       const missing = () =>
         new Error(
           `context needs a target: a task (${TASKS.join(", ")}), a component, a component key, a semantic token or a situation id.`,
         );
       if (json) {
-        const c = target && context(id, target);
+        const c = target && context(of, target);
         if (!c) throw missing();
         console.log(JSON.stringify(c, null, 2));
         return 0;
       }
       const text =
         target &&
-        brief.brief(id, target, {
+        brief.brief(of, target, {
           section: flag(args, "--section"),
           page: flag(args, "--page", "1"),
           g,
@@ -858,12 +864,12 @@ export async function run(argv) {
         const scheme = (!flag(args, "--scheme") && projectScheme(dir)) || loadScheme(id);
         const result = tools.checkUi(scheme, g, files);
         // context/ must match what the engine prints for this scheme.
-        const { contextDrift, projectComponents } = await import("./brief.mjs");
+        const { contextDrift, contextComponents } = await import("./brief.mjs");
         for (const d of contextDrift(
           dir,
           scheme,
           g,
-          projectComponents(dir),
+          contextComponents(dir),
         ))
           result.findings.push({
             file: d.file,

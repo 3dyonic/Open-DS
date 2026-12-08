@@ -216,9 +216,9 @@ export function agentsCore(scheme, g, { brand, components }) {
     "## Commands",
     "",
     "- `npx open-ds check .`: check the UI and that context/ matches the scheme.",
-    `- \`npx open-ds context ${scheme.id} <component | token | task> [--section <name>]\`, or \`--file <path>\`.`,
-    `- \`npx open-ds why ${scheme.id} <question | key>\`: the reason behind an answer.`,
-    `- \`npx open-ds decisions ${scheme.id} [question]\`: everything an answer decided, the same as the docs page Decision reference.`,
+    `- \`npx open-ds context . <component | token | task> [--section <name>]\`, or \`--file <path>\`.`,
+    `- \`npx open-ds why . <question | key>\`: the reason behind an answer.`,
+    `- \`npx open-ds decisions . [question]\`: everything an answer decided, the same as the docs page Decision reference.`,
     "",
   ].join("\n");
 }

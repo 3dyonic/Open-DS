@@ -3,20 +3,20 @@
 // decisions (whether it carries the component, how it uses each variant, or that it does not).
 // The CLI's component and context commands and the MCP's get_component and get_context use it.
 
-import { assetRoots, grammar, loadScheme } from "./schemes.mjs";
+import { assetRoots, grammar, schemeOf } from "./schemes.mjs";
 import { componentApi } from "./lands.mjs";
 import { componentLedger } from "./gaps.mjs";
 
 /** The reference and this scheme's decisions for one catalogue component, or null if there is none. */
 export function componentGuide(
-  schemeId,
+  schemeOrId,
   id,
   roots = assetRoots(),
   g = grammar(roots),
 ) {
   const item = g.catalogue.items.find((i) => i.id === id);
   if (!item) return null;
-  const scheme = loadScheme(schemeId, roots);
+  const scheme = schemeOf(schemeOrId, roots);
   const carried = scheme.inventory.in.find((x) => x.id === id);
   const left = scheme.inventory.out.find((x) => x.id === id);
   const titles = Object.fromEntries(g.situations.map((s) => [s.id, s.title]));

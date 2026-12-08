@@ -3,7 +3,7 @@
 // a scheme gets the same pages Open DS builds.
 
 import { decisionReference, lower, sentence } from "./decisions.mjs";
-import { cssName, flatTokens, semanticView, themeTokens } from "./tokens.mjs";
+import { cssName, flatTokens, resolvedValues, semanticView, themeTokens } from "./tokens.mjs";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { questions } from "./schemes.mjs";
@@ -653,8 +653,8 @@ export function docsPages(
     all = false,
     robots = false,
     base = "/",
-    // The built tokens to read values from. A renamed scheme reads its source's.
-    tokensId = scheme.id,
+    // How the printed commands name the scheme. A project passes ".", which reads its own.
+    ref = scheme.id,
   } = {},
 ) {
   // The data the page composites draw, written to _composites.json beside the pages.
@@ -745,15 +745,7 @@ export function docsPages(
   const because = (ids) =>
     ids.map((b) => `${qs[b].text} ${label(b)}`).join("; ");
   const themes = Object.fromEntries(
-    scheme.themes.map((t) => [
-      t.id,
-      JSON.parse(
-        readFileSync(
-          join(roots.tokens, tokensId, `${t.id}.tokens.json`),
-          "utf8",
-        ),
-      ),
-    ]),
+    scheme.themes.map((t) => [t.id, resolvedValues(scheme, t.brand, t.mode)]),
   );
   const first = scheme.themes[0];
   const dark = scheme.themes.find(
@@ -1120,7 +1112,7 @@ export function docsPages(
       href: "agents",
       title: "For agents",
       text: "AGENTS.md, the skill and the MCP: an AI builds the way the system would.",
-      samples: [{ kind: "code", value: `open-ds why ${scheme.id} button` }],
+      samples: [{ kind: "code", value: `open-ds why ${ref} button` }],
     },
   ];
   pages["index.md"] =
@@ -2961,7 +2953,7 @@ export function docsPages(
         `## Design roles\n\nEach part does a job for the person. These are the jobs, as questions the part answers.\n\n${roles}`,
         `## The parts\n\n${partsBlock}`,
         `## How the decisions reach each part\n\nEach part follows a chain: an answer about the product, the rule it set, the token that carries it, and the value you see. The numbers match the drawing.\n\n${spec.cards.map((c, k) => card(c, k)).join("\n\n")}`,
-        `## For agents\n\nAgents get this same anatomy: every part, its roles, whether it is required, the tokens it reads and the decisions behind them.\n\n- **From an AI agent:** call the \`get_anatomy\` tool on the Open DS MCP server, with this scheme and \`${name}\`.\n- **From a terminal:** \`npx open-ds anatomy ${scheme.id} ${name}\``,
+        `## For agents\n\nAgents get this same anatomy: every part, its roles, whether it is required, the tokens it reads and the decisions behind them.\n\n- **From an AI agent:** call the \`get_anatomy\` tool on the Open DS MCP server, with this scheme and \`${name}\`.\n- **From a terminal:** \`npx open-ds anatomy ${ref} ${name}\``,
       ].join("\n\n") +
       "\n"
     );
@@ -2973,7 +2965,7 @@ export function docsPages(
   names.forEach((name, i) => {
     const group = KEY_GROUP[name];
     const keys = g.component_keys.filter((k) => k.component === group);
-    const guide = componentGuide(scheme.id, name, roots, g);
+    const guide = componentGuide(scheme, name, roots, g);
     const r = guide?.reference ?? {};
     const parts = [];
     // The Anatomy reference follows the approved Figma page. Only a component whose catalogue
@@ -3285,7 +3277,7 @@ export function docsPages(
     `- **The agent skill** in \`.claude/skills/open-ds/SKILL.md\`: how to pick, read and follow the scheme.\n` +
     `- **The full scheme** in \`.open-ds/scheme.json\`: every answer with its reason.\n` +
     `- **llms.txt** next to these docs: an index of these pages for agents.\n\n` +
-    `Ask the open-ds CLI or MCP server:\n\n\`\`\`bash\nopen-ds why ${scheme.id} typography.definition\nopen-ds when ${scheme.id} "a number in a table"\n\`\`\`\n`;
+    `Ask the open-ds CLI or MCP server:\n\n\`\`\`bash\nopen-ds why ${ref} typography.definition\nopen-ds when ${ref} "a number in a table"\n\`\`\`\n`;
   // Each page's composite data sits beside it, as <page>.json: an agent that reads the raw
   // page finds the rows next to it, and the front matter names the file.
   const KEYS = {
