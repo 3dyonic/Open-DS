@@ -16,10 +16,9 @@ import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tokenSourceFiles } from "./token-source.mjs";
 import { agentsMd, skillSection } from "./agents.mjs";
-import { booklets } from "./brief.mjs";
 import { baseCss, componentsFor, packagesFor, withImports } from "./components.mjs";
 import { compositeComponents, compositePackages, docSiteFiles } from "./doc-site.mjs";
-import { docsLlms, docsPages } from "./docs.mjs";
+import { generatedFiles, recordGenerated, RECORD } from "./generated.mjs";
 import { emptyOverlay } from "./overlay.mjs";
 import { schemeValidator } from "./build.mjs";
 import { packageSource, readPackageFolder } from "./package-folder.mjs";
@@ -362,29 +361,20 @@ export function createProject(
     ),
   );
 
-  // The docs pages, and the composites their directives name.
+  // The composites the docs pages' directives name.
   for (const [rel, text] of Object.entries(
     docSiteFiles(roots, {
       components: withImports(compositeComponents(roots), roots),
     }),
   ))
     write(`docs/src/${rel}`, text);
-  const pages = docsPages(scheme, g, roots, { tokensId: source.id });
-  for (const [rel, text] of Object.entries(pages))
-    write(`docs/docs/${rel}`, text);
-  write("docs/static/llms.txt", docsLlms(scheme, pages));
-
-  // The agent files.
+  // The docs pages, llms.txt and the agent files: everything open-ds build writes again later.
   const defaultBrand = brands.length > 1 ? order[0] : null;
-  write(
-    "AGENTS.md",
-    agentsMd(scheme, g, { brand: defaultBrand, components, project: true }),
-  );
-  // The booklets and the router: the context engine's short answers, as files.
-  for (const [rel, text] of Object.entries(
-    booklets(scheme, g, components, roots),
-  ))
-    write(`context/${rel}`, text);
+  const generated = generatedFiles(scheme, g, roots, { components, brand: defaultBrand });
+  for (const [rel, text] of Object.entries(generated)) write(rel, text);
+  recordGenerated(dir, generated);
+  files.push(RECORD);
+
   write(
     ".claude/skills/open-ds/SKILL.md",
     readFileSync(join(roots.skills, "open-ds", "SKILL.md"), "utf8") +

@@ -11,6 +11,8 @@ import { builtText, schemeValidator } from "./build.mjs";
 import { MODES, applyOverlay, overlayProblems, reviewList } from "./overlay.mjs";
 import { checkScheme } from "./scheme-checks.mjs";
 import { assetRoots, grammar, loadScheme, overlaySchema, storedScheme } from "./schemes.mjs";
+import { componentsFor } from "./components.mjs";
+import { generatedFiles, readRecord, refreshGenerated, staleWarnings } from "./generated.mjs";
 import { flatTokens } from "./tokens.mjs";
 
 /** Where a project keeps its scheme files, relative to the project folder. */
@@ -196,6 +198,8 @@ export function buildProject(dir, { roots = assetRoots(), raised, newSource = fa
     throw new Error(
       `The installed open-ds ${packageInfo().version} has a different ${source.id} source than ${PROJECT_FILES.lock} (open-ds ${before.package?.version}). Run: open-ds upgrade`,
     );
+  // A damaged record stops the build here, before anything is written.
+  readRecord(dir);
   const keep = raised ?? before?.raised ?? [];
   const r = joinProject({
     source,
@@ -216,7 +220,21 @@ export function buildProject(dir, { roots = assetRoots(), raised, newSource = fa
     join(dir, PROJECT_FILES.values),
     json({ $comment: "Written by open-ds build. The token values overlay.json changes; tokens/build.mjs lays them over tokens/src.", values: changes }),
   );
-  return { ...r, lock, written: [PROJECT_FILES.built, PROJECT_FILES.lock, PROJECT_FILES.values], warnings: tokenBuildWarnings(dir, changes) };
+  // The docs pages and agent files follow the joined scheme. create has no open-ds.json yet here, and
+  // writes them itself.
+  const record = join(dir, "open-ds.json");
+  let pages = { written: [], stale: [] };
+  if (existsSync(record)) {
+    const { components = componentsFor(r.scheme, roots), brand } = readJson(record);
+    pages = refreshGenerated(dir, generatedFiles(r.scheme, g, roots, { components, brand }));
+  }
+  return {
+    ...r,
+    lock,
+    written: [PROJECT_FILES.built, PROJECT_FILES.lock, PROJECT_FILES.values, ...pages.written],
+    warnings: [...tokenBuildWarnings(dir, changes), ...staleWarnings(dir, pages.stale)],
+    stale: pages.stale,
+  };
 }
 
 /**
