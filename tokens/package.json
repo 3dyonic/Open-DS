@@ -17,9 +17,9 @@
     "lint": "prettier --check ."
   },
   "dependencies": {
-    "style-dictionary": "^5.8.0"
+    "style-dictionary": "^5.8.1"
   },
   "devDependencies": {
-    "prettier": "^3.10.1"
+    "prettier": "^3.10.3"
   }
 }
